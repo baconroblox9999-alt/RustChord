@@ -11,6 +11,8 @@ public partial class App : Application
     // Lazy: creating MediaPlayer inside App's static initializer (before the
     // Application/XAML framework is ready) poisons type initialization.
     public static PlaybackService Playback => _playback ??= new PlaybackService();
+    private static DiscordRpcService? _discord;
+    public static DiscordRpcService Discord => _discord ??= new DiscordRpcService();
     public static AppState State { get; } = new();
 
     public App()
@@ -19,7 +21,18 @@ public partial class App : Application
         InitializeComponent();
         StartupLog.Write("App.InitializeComponent done");
         // Old-PC safety: never die in the loader because Rust core is missing.
-        try { State.Load(); StartupLog.Write($"State.Load done coreErr={State.LastCoreError}"); RustCore.Probe(); StartupLog.Write($"RustCore.Probe available={RustCore.Available} err={RustCore.ProbeError}"); SessionStore.TryLoad(); StartupLog.Write("SessionStore.TryLoad done"); L10n.SetLanguage(State.Settings.Language); StartupLog.Write($"Language={L10n.Current}"); }
+        try { State.Load(); StartupLog.Write($"State.Load done coreErr={State.LastCoreError}"); RustCore.Probe(); StartupLog.Write($"RustCore.Probe available={RustCore.Available} err={RustCore.ProbeError}"); SessionStore.TryLoad(); StartupLog.Write("SessionStore.TryLoad done"); L10n.SetLanguage(State.Settings.Language); StartupLog.Write($"Language={L10n.Current}");
+            if (State.IsFirstRun)
+            {
+                _ = Task.Run(async () =>
+                {
+                    var weak = await CpuScanService.ApplyFirstRunDefaultAsync();
+                    StartupLog.Write($"First-run CPU scan: weak={weak} LiteMode={State.Settings.LiteMode}");
+                    State.Save();
+                    MainWin?.DispatcherQueue.TryEnqueue(() => MainWin.ApplyPerformance());
+                });
+            }
+        }
         catch (Exception ex) { StartupLog.Write($"App ctor caught {ex.GetType().Name}: {ex.Message}"); try { State.LastCoreError = ex.Message; } catch { /* */ } }
         UnhandledException += (_, e) =>
         {

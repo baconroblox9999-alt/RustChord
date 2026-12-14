@@ -1,0 +1,24 @@
+<Page x:Class="BitChordWinUI.Pages.LastFmLoginPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="Last.fm sign-in (for FM Bot scrobbling)" FontSize="24" FontWeight="Bold" />
+        <TextBlock Grid.Row="1" Margin="0,6,0,0" Opacity="0.8" TextWrapping="Wrap"
+                   Text="Sign in to Last.fm in the WebView2 frame below, then click 'Save Last.fm session'. The app stores the session cookie (DPAPI-encrypted) for FM Bot/Discord — without sign-in, scrobbles still queue offline and playback is never blocked." />
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,10,0,10">
+            <Button x:Name="SaveBtn" Click="SaveSession_Click">Save Last.fm session</Button>
+            <Button x:Name="SignOutBtn" Click="SignOut_Click">Sign out of Last.fm</Button>
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Opacity="0.85" TextWrapping="Wrap" MaxWidth="520" />
+        </StackPanel>
+        <Border Grid.Row="3" CornerRadius="8" BorderThickness="1" BorderBrush="#FF2C2C2E">
+            <controls:WebView2 x:Name="Browser" />
+        </Border>
+    </Grid>
+</Page>

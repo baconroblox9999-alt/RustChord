@@ -32,7 +32,9 @@ public sealed partial class MainWindow : Window
         catch { try { AppWindow.Resize(new SizeInt32 { Width = 1280, Height = 800 }); } catch { } }
         // Native drag region over the transport bar (1.8 desktop had this too)
         ExtendsContentIntoTitleBar = true;
-        try { SetTitleBar(TopBar); } catch { }
+        // ONLY the centre pill is a window-drag region. Making the whole top
+        // bar the title bar made the volume slider drag the window instead.
+        try { SetTitleBar(DragPill); } catch { }
         // Apple-Music-on-Windows look is dark in the screenshot; Lite mode has no Mica blur cost either way.
         ContentFrameworkThemeDark();
         if (App.State.Settings.UseMica && !App.State.Settings.LiteMode)
@@ -65,6 +67,7 @@ public sealed partial class MainWindow : Window
         SidebarPlaylists.ItemsSource = App.State.Playlists;
         ContentFrame.Navigated += (s, e) =>
         {
+            ApplyAccountLabel();
             // Page templates (Button content etc.) only exist after Loaded.
             if (e.Content is FrameworkElement fe)
                 fe.Loaded += (_, _) => { try { L10n.ApplyTree(fe); } catch { } };
@@ -72,6 +75,7 @@ public sealed partial class MainWindow : Window
         Activated += (_, _) => ApplyLanguage();
         ApplyLanguage();
         ApplyIcon();
+        ApplyAccountLabel();
         SetActive("home");
         // Templates (Button content) exist only after first layout pass.
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => ApplyLanguage());
@@ -80,6 +84,50 @@ public sealed partial class MainWindow : Window
     private void ContentFrameworkThemeDark()
     {
         try { if (Content is FrameworkElement fe) fe.RequestedTheme = ElementTheme.Dark; } catch { }
+    }
+
+    /// Live performance switch: Lite Mode off + Mica on actually applies the
+    /// backdrop immediately (and Lite on removes it); animations follow suit
+    /// for our own list surfaces via the same flag.
+    public void ApplyAccountLabel()
+    {
+        try
+        {
+            bool signedIn = SessionStore.HasSession;
+            var s = App.State.Settings;
+            AccountLabel.Text = !signedIn ? "Guest"
+                : !string.IsNullOrWhiteSpace(s.GoogleAccountName) ? s.GoogleAccountName
+                : "YouTube Music";
+            Uri? auri = null;
+            bool hasAvatar = signedIn && !string.IsNullOrWhiteSpace(s.GoogleAvatarUrl)
+                && Uri.TryCreate(s.GoogleAvatarUrl, UriKind.Absolute, out auri);
+            if (hasAvatar && auri is not null)
+            {
+                AvatarImg.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(auri) { DecodePixelWidth = 64 };
+                AvatarImg.Visibility = Visibility.Visible;
+                AvatarPersonIcon.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                AvatarImg.Source = null;
+                AvatarImg.Visibility = Visibility.Collapsed;
+                AvatarPersonIcon.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception ex) { StartupLog.Write($"ApplyAccount failed: {ex.Message}"); }
+    }
+
+    public void ApplyPerformance()
+    {
+        try
+        {
+            var s = App.State.Settings;
+            if (s.LiteMode) SystemBackdrop = null;
+            else if (s.UseMica) { try { SystemBackdrop = new MicaBackdrop(); } catch { } }
+            else SystemBackdrop = null;
+            StartupLog.Write($"ApplyPerformance lite={s.LiteMode} mica={s.UseMica} anim={s.Animations}");
+        }
+        catch (Exception ex) { StartupLog.Write($"ApplyPerformance failed: {ex.Message}"); }
     }
 
     public void ApplyLanguage()
@@ -107,7 +155,6 @@ public sealed partial class MainWindow : Window
                 ? new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource(new Uri(uriText))
                 : new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(uriText));
             TopLogoImg.Source = src;
-            AvatarLogoImg.Source = src;
         }
         catch (Exception ex) { StartupLog.Write($"ApplyIcon failed: {ex.Message}"); }
     }
@@ -167,6 +214,7 @@ public sealed partial class MainWindow : Window
             "player" => typeof(PlayerPage),
             "settings" => typeof(SettingsPage),
             "login" => typeof(LoginPage),
+            "lastfm" => typeof(LastFmLoginPage),
             _ => typeof(HomePage),
         };
         if (tag == "liked") App.State.LibrarySection = "liked";
@@ -195,6 +243,50 @@ public sealed partial class MainWindow : Window
     private void Nav_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as Button)?.Tag is string tag) SetActive(tag);
+    }
+
+    private bool _isFullscreen;
+    public bool IsFullscreen => _isFullscreen;
+
+    public void ToggleFullscreen()
+    {
+        try
+        {
+            _isFullscreen = !_isFullscreen;
+            if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
+            {
+                if (_isFullscreen)
+                {
+                    // Apple-Music-style fullscreen: no sidebar, no top bar, no chrome.
+                    Sidebar.Visibility = Visibility.Collapsed;
+                    SidebarColumn.Width = new GridLength(0);
+                    TopBar.Visibility = Visibility.Collapsed;
+                    TopBarRow.Height = new GridLength(0);
+                    presenter.SetBorderAndTitleBar(false, false);
+                    var disp = Microsoft.UI.Windowing.DisplayArea.Primary;
+                    if (disp is not null) AppWindow.MoveAndResize(disp.OuterBounds);
+                }
+                else
+                {
+                    presenter.SetBorderAndTitleBar(true, true);
+                    Sidebar.Visibility = Visibility.Visible;
+                    SidebarColumn.Width = new GridLength(232);
+                    TopBar.Visibility = Visibility.Visible;
+                    TopBarRow.Height = new GridLength(56);
+                    presenter.Maximize();
+                }
+            }
+            StartupLog.Write($"ToggleFullscreen fullscreen={_isFullscreen}");
+        }
+        catch (Exception ex) { StartupLog.Write($"ToggleFullscreen failed: {ex.Message}"); }
+    }
+
+    private void SidebarToggle_Click(object sender, RoutedEventArgs e)
+    {
+        bool hide = Sidebar.Visibility == Visibility.Visible;
+        Sidebar.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+        SidebarColumn.Width = new GridLength(hide ? 0 : 232);
+        StartupLog.Write($"Sidebar hidden={hide}");
     }
 
     private void Back_Click(object sender, RoutedEventArgs e)
@@ -229,7 +321,15 @@ public sealed partial class MainWindow : Window
     }
 
     private void Vol_ValueChanged(object sender, RangeBaseValueChangedEventArgs e) => App.Playback.SetVolume(e.NewValue);
-    private void Queue_Click(object sender, RoutedEventArgs e) => GoPlayer();
+    private void Queue_Click(object sender, RoutedEventArgs e)
+    {
+        GoPlayer();
+        // Top-bar Queue button opens the player AND reveals Up Next.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (ContentFrame.Content is PlayerPage pp) pp.ShowQueue();
+        });
+    }
     private void Lyrics_Click(object sender, RoutedEventArgs e) => GoPlayer();
     private void Output_Click(object sender, RoutedEventArgs e) => ShowStatus(string.IsNullOrEmpty(App.State.Settings.OutputDevice) ? "Output: System default" : $"Output: {App.State.Settings.OutputDevice}");
     private void Avatar_Click(object sender, RoutedEventArgs e) => SetActive("login");

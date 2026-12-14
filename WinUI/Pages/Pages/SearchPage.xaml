@@ -1,0 +1,43 @@
+<Page x:Class="BitChordWinUI.Pages.SearchPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Spacing="10">
+            <TextBlock Text="Search" FontSize="28" FontWeight="Bold" />
+            <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Search songs, artists, albums… (15 typeahead suggestions)"
+                            TextChanged="SearchBox_TextChanged" SuggestionChosen="SearchBox_SuggestionChosen" QuerySubmitted="SearchBox_QuerySubmitted" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <RadioButton x:Name="FilterAll" Content="All" GroupName="flt" IsChecked="True" Checked="Filter_Changed" />
+                <RadioButton x:Name="FilterSongs" Content="Songs" GroupName="flt" Checked="Filter_Changed" />
+                <RadioButton x:Name="FilterLibrary" Content="My Library" GroupName="flt" Checked="Filter_Changed" />
+                <Button x:Name="QueueBtn" Click="QueueSelected_Click" IsEnabled="False">Add selected to Queue</Button>
+                <Button x:Name="RadioBtn" Click="RadioSelected_Click" IsEnabled="False">Start Radio</Button>
+                <Button x:Name="LikeBtn" Click="LikeSelected_Click" IsEnabled="False">♥ Like</Button>
+                <Button x:Name="DlBtn" Click="DownloadSelected_Click" IsEnabled="False">Download</Button>
+            </StackPanel>
+            <TextBlock x:Name="StatusText" Opacity="0.75" TextWrapping="Wrap" />
+        </StackPanel>
+        <ListView x:Name="ResultList" Grid.Row="2" SelectionMode="Single" SelectionChanged="ResultList_SelectionChanged" DoubleTapped="ResultList_DoubleTapped"
+                   Background="Transparent" BorderThickness="0" >
+                <ListView.ItemTemplate><DataTemplate><Grid MinHeight="48" Margin="6,4"><Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="44" /><ColumnDefinition Width="*" /><ColumnDefinition Width="220" /><ColumnDefinition Width="52" /><ColumnDefinition Width="40" /><ColumnDefinition Width="40" /><ColumnDefinition Width="40" /></Grid.ColumnDefinitions><TextBlock Grid.Column="0" Text="{Binding IndexText}" Opacity="0.6" VerticalAlignment="Center" HorizontalAlignment="Center" /><Image Grid.Column="1" Source="{Binding Img}" Width="40" Height="40" Stretch="UniformToFill" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="3" Text="{Binding Artist}" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="4" Text="{Binding DurationText}" Opacity="0.65" VerticalAlignment="Center" HorizontalAlignment="Right" /><Button Grid.Column="5" Tag="{Binding TrackObj}" Click="RowLike_Click" Background="Transparent" BorderThickness="0" VerticalAlignment="Center"><TextBlock Text="{Binding Heart}" FontSize="16" /></Button><Button Grid.Column="6" Tag="{Binding TrackObj}" Click="RowDownload_Click" Background="Transparent" BorderThickness="0" VerticalAlignment="Center"><SymbolIcon Symbol="Download" /></Button><Button Grid.Column="7" Tag="{Binding TrackObj}" Click="RowAdd_Click" Background="Transparent" BorderThickness="0" VerticalAlignment="Center"><SymbolIcon Symbol="Add" /></Button></Grid></DataTemplate></ListView.ItemTemplate>
+            </ListView>
+        <StackPanel x:Name="OtherVersionsPanel" Grid.Row="3" Margin="0,14,0,0" Spacing="8" Visibility="Collapsed">
+            <TextBlock Text="Other versions" FontSize="18" FontWeight="SemiBold" />
+            <Button x:Name="OtherCardBtn" Click="OtherCard_Click" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" Padding="0">
+                <StackPanel Spacing="6">
+                    <Border Width="160" Height="160" CornerRadius="8" Background="#FF2C2C2E">
+                        <Image x:Name="OtherArtworkImg" Stretch="UniformToFill" />
+                    </Border>
+                    <TextBlock x:Name="OtherTitle" FontWeight="SemiBold" />
+                    <TextBlock x:Name="OtherArtist" Opacity="0.7" FontSize="12" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </Grid>
+</Page>

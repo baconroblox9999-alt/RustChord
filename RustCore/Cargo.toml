@@ -1,6 +1,6 @@
 [package]
 name = "bitchord-core"
-version = "1.10.1"
+version = "1.10.2"
 edition = "2021"
 description = "BitChord desktop core: queue, lyrics, downloads, cache, stats, automix planning, matching. Logic ported from BitChord 1.8 desktop + 1.10.1 Android behaviour, Rust-only underneath WinUI 3."
 license = "GPL-3.0-or-later"

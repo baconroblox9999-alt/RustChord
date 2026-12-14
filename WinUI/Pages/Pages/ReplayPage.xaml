@@ -1,0 +1,24 @@
+<Page x:Class="BitChordWinUI.Pages.ReplayPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Spacing="14" Padding="4,0,4,20">
+            <TextBlock Text="Replay" FontSize="24" FontWeight="Bold" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Tag="week" Click="Range_Click">This week</Button>
+                <Button Tag="year" Click="Range_Click">This year</Button>
+                <Button Tag="life" Click="Range_Click">Lifetime</Button>
+                <TextBlock x:Name="MinutesText" VerticalAlignment="Center" Opacity="0.8" />
+            </StackPanel>
+            <TextBlock x:Name="StatusText" Opacity="0.75" TextWrapping="Wrap" />
+            <TextBlock Text="Top tracks" FontSize="17" FontWeight="SemiBold" />
+            <ListView x:Name="TracksList" Background="Transparent" BorderThickness="0" />
+            <TextBlock Text="Top artists" FontSize="17" FontWeight="SemiBold" />
+            <ListView x:Name="ArtistsList" Background="Transparent" BorderThickness="0" />
+            <TextBlock Text="Top albums" FontSize="17" FontWeight="SemiBold" />
+            <ListView x:Name="AlbumsList" Background="Transparent" BorderThickness="0" />
+            <TextBlock Text="Daily minutes" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock x:Name="DailyText" Opacity="0.85" TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>
