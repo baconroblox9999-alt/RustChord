@@ -1,0 +1,25 @@
+<Page x:Class="BitChordWinUI.Pages.LoginPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="Sign in to YouTube Music" FontSize="24" FontWeight="Bold" />
+        <TextBlock Grid.Row="1" Margin="0,6,0,0" Opacity="0.8" TextWrapping="Wrap"
+                   Text="Đăng nhập Google ngay trong app (như bản PC 1.8). Sau khi đăng nhập xong bấm “Lưu phiên đăng nhập” — cookie được mã hoá DPAPI trên máy này, không nằm trong backup/log. Chưa đăng nhập vẫn nghe nhạc local + tìm kiếm khách được." />
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,10,0,10">
+            <Button x:Name="SaveBtn" Click="SaveSession_Click">Lưu phiên đăng nhập</Button>
+            <Button x:Name="LoadBtn" Click="Reload_Click">Tải lại trang đăng nhập</Button>
+            <Button x:Name="SignOutBtn" Click="SignOut_Click">Đăng xuất (xoá phiên)</Button>
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Opacity="0.85" TextWrapping="Wrap" MaxWidth="520" />
+        </StackPanel>
+        <Border Grid.Row="3" CornerRadius="8" BorderThickness="1" BorderBrush="#FF2C2C2E">
+            <controls:WebView2 x:Name="Browser" />
+        </Border>
+    </Grid>
+</Page>

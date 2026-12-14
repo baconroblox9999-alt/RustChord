@@ -1,0 +1,26 @@
+<Page x:Class="BitChordWinUI.Pages.ExplorePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Spacing="16" Padding="4,0,4,20">
+            <TextBlock Text="Explore" FontSize="24" FontWeight="Bold" />
+            <TextBlock x:Name="StatusText" Opacity="0.75" TextWrapping="Wrap" />
+            <TextBlock Text="Charts &amp; moods" FontSize="17" FontWeight="SemiBold" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Tag="Top Hits 2026" Click="Card_Click" Margin="0,0,8,0" Height="110" HorizontalAlignment="Stretch" VerticalContentAlignment="Bottom" Content="Top Hits" />
+                <Button Grid.Column="1" Tag="Vpop trending" Click="Card_Click" Margin="0,0,8,0" Height="110" HorizontalAlignment="Stretch" VerticalContentAlignment="Bottom" Content="V-Pop Trending" />
+                <Button Grid.Column="2" Tag="chill lofi beats" Click="Card_Click" Margin="0,0,8,0" Height="110" HorizontalAlignment="Stretch" VerticalContentAlignment="Bottom" Content="Chill" />
+                <Button Grid.Column="3" Tag="workout phonk" Click="Card_Click" Height="110" HorizontalAlignment="Stretch" VerticalContentAlignment="Bottom" Content="Workout" />
+            </Grid>
+            <TextBlock Text="New releases" FontSize="17" FontWeight="SemiBold" />
+            <ListView x:Name="TrackList"  Background="Transparent" BorderThickness="0"
+                      SelectionMode="Single" SelectionChanged="TrackList_SelectionChanged" >
+                <ListView.ItemTemplate><DataTemplate><Grid MinHeight="48" Margin="6,4"><Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="44" /><ColumnDefinition Width="*" /><ColumnDefinition Width="220" /><ColumnDefinition Width="52" /><ColumnDefinition Width="40" /><ColumnDefinition Width="40" /><ColumnDefinition Width="40" /></Grid.ColumnDefinitions><TextBlock Grid.Column="0" Text="{Binding IndexText}" Opacity="0.6" VerticalAlignment="Center" HorizontalAlignment="Center" /><Image Grid.Column="1" Source="{Binding Img}" Width="40" Height="40" Stretch="UniformToFill" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="3" Text="{Binding Artist}" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="4" Text="{Binding DurationText}" Opacity="0.65" VerticalAlignment="Center" HorizontalAlignment="Right" /><Button Grid.Column="5" Tag="{Binding TrackObj}" Click="RowLike_Click" Background="Transparent" BorderThickness="0" VerticalAlignment="Center"><TextBlock Text="{Binding Heart}" FontSize="16" /></Button><Button Grid.Column="6" Tag="{Binding TrackObj}" Click="RowDownload_Click" Background="Transparent" BorderThickness="0" VerticalAlignment="Center"><SymbolIcon Symbol="Download" /></Button><Button Grid.Column="7" Tag="{Binding TrackObj}" Click="RowAdd_Click" Background="Transparent" BorderThickness="0" VerticalAlignment="Center"><SymbolIcon Symbol="Add" /></Button></Grid></DataTemplate></ListView.ItemTemplate>
+            </ListView>
+            <Button x:Name="LoadBtn" Click="Load_Click" HorizontalAlignment="Left">Load trending searches</Button>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
