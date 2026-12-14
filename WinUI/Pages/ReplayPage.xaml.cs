@@ -28,7 +28,7 @@ public sealed partial class ReplayPage : Page
         };
         var r = RustCore.Call<JsonObject>("stats_query", new JsonObject
         {
-            ["state"] = App.State.StatsState, ["from"] = from, ["to"] = now,
+            ["state"] = RustCore.Detach(App.State.StatsState), ["from"] = from, ["to"] = now,
         });
         if (r is null) { StatusText.Text = "Rust core unavailable — Replay needs it."; return; }
         MinutesText.Text = $"{r["minutes"]?.GetValue<double>() ?? 0:F0} min";

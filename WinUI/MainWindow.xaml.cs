@@ -30,16 +30,38 @@ public sealed partial class MainWindow : Window
             else AppWindow.Resize(new SizeInt32 { Width = 1280, Height = 800 });
         }
         catch { try { AppWindow.Resize(new SizeInt32 { Width = 1280, Height = 800 }); } catch { } }
-        // Native drag region over the transport bar (1.8 desktop had this too)
-        ExtendsContentIntoTitleBar = true;
-        // ONLY the centre pill is a window-drag region. Making the whole top
-        // bar the title bar made the volume slider drag the window instead.
-        try { SetTitleBar(DragPill); } catch { }
+        // NOTE: no custom title bar. Extending content into the title bar made
+        // the top volume slider drag the whole window (caption hit-testing
+        // wins over the slider thumb). The standard Windows title bar stays
+        // (like Apple Music on Windows); the transport bar below it is plain
+        // content, so the slider can never move the window. Tint the standard
+        // frame dark so it matches the app instead of showing a white strip.
+        try
+        {
+            var tb = AppWindow.TitleBar;
+            var bg = Windows.UI.Color.FromArgb(255, 28, 28, 30);
+            var fg = Windows.UI.Color.FromArgb(255, 255, 255, 255);
+            var btnBg = Windows.UI.Color.FromArgb(0, 0, 0, 0);
+            var hoverBg = Windows.UI.Color.FromArgb(255, 58, 58, 60);
+            var pressedBg = Windows.UI.Color.FromArgb(255, 80, 80, 84);
+            tb.BackgroundColor = bg; tb.ForegroundColor = fg;
+            tb.InactiveBackgroundColor = bg; tb.InactiveForegroundColor = fg;
+            tb.ButtonBackgroundColor = btnBg; tb.ButtonForegroundColor = fg;
+            tb.ButtonHoverBackgroundColor = hoverBg; tb.ButtonHoverForegroundColor = fg;
+            tb.ButtonPressedBackgroundColor = pressedBg; tb.ButtonPressedForegroundColor = fg;
+            tb.ButtonInactiveBackgroundColor = btnBg; tb.ButtonInactiveForegroundColor = fg;
+        }
+        catch (Exception ex) { StartupLog.Write($"TitleBar tint failed: {ex.Message}"); }
         // Apple-Music-on-Windows look is dark in the screenshot; Lite mode has no Mica blur cost either way.
         ContentFrameworkThemeDark();
         if (App.State.Settings.UseMica && !App.State.Settings.LiteMode)
         { try { SystemBackdrop = new MicaBackdrop(); } catch { } }
 
+        VolSlider.PointerPressed += (s, e) => { VolPercentLabel.Text = $"{(int)Math.Round(VolSlider.Value * 100)}%"; VolPercentBubble.Visibility = Visibility.Visible; StartupLog.Write("VolSlider PointerPressed bubble shown"); };
+        VolSlider.PointerReleased += (s, e) => VolPercentBubble.Visibility = Visibility.Collapsed;
+        VolSlider.PointerCaptureLost += (s, e) => VolPercentBubble.Visibility = Visibility.Collapsed;
+        VolSlider.PointerEntered += (s, e) => { VolPercentLabel.Text = $"{(int)Math.Round(VolSlider.Value * 100)}%"; VolPercentBubble.Visibility = Visibility.Visible; };
+        VolSlider.PointerExited += (s, e) => VolPercentBubble.Visibility = Visibility.Collapsed;
         PlayerHost.SetMediaPlayer(App.Playback.Player);
         App.Playback.Element = PlayerHost;
         StartupLog.Write("PlayerHost.SetMediaPlayer done");
@@ -79,6 +101,8 @@ public sealed partial class MainWindow : Window
         SetActive("home");
         // Templates (Button content) exist only after first layout pass.
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => ApplyLanguage());
+        App.Playback.SetVolume(VolSlider.Value);
+        _shellReady = true;
     }
 
     private void ContentFrameworkThemeDark()
@@ -215,6 +239,7 @@ public sealed partial class MainWindow : Window
             "settings" => typeof(SettingsPage),
             "login" => typeof(LoginPage),
             "lastfm" => typeof(LastFmLoginPage),
+            "discord" => typeof(DiscordLoginPage),
             _ => typeof(HomePage),
         };
         if (tag == "liked") App.State.LibrarySection = "liked";
@@ -303,7 +328,7 @@ public sealed partial class MainWindow : Window
         bool on = ShuffleBtn.IsChecked == true;
         var r = RustCore.Call<System.Text.Json.Nodes.JsonObject>("queue_set_shuffle", new System.Text.Json.Nodes.JsonObject
         {
-            ["state"] = App.State.QueueState, ["on"] = on, ["reseed"] = Environment.TickCount,
+            ["state"] = RustCore.Detach(App.State.QueueState), ["on"] = on, ["reseed"] = Environment.TickCount,
         });
         if (r?["state"] is System.Text.Json.Nodes.JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
         ShowStatus(on ? "Shuffle on (reseeded)" : "Shuffle off");
@@ -320,7 +345,21 @@ public sealed partial class MainWindow : Window
         App.State.Save();
     }
 
-    private void Vol_ValueChanged(object sender, RangeBaseValueChangedEventArgs e) => App.Playback.SetVolume(e.NewValue);
+    private bool _shellReady;
+
+    private void Vol_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        // Fires during XAML inflation (Value="0.8") before sibling fields are
+        // connected — and must NOT create the MediaPlayer mid-inflation
+        // (that poisoned startup before). Volume is applied once shell ready.
+        if (!_shellReady) return;
+        try { App.Playback.SetVolume(e.NewValue); } catch { }
+        var pct = $"{(int)Math.Round(e.NewValue * 100)}%";
+        try { ToolTipService.SetToolTip(VolSlider, pct); } catch { }
+        try { if (VolPercentLabel is not null) VolPercentLabel.Text = pct; } catch { }
+        try { if (VolPercentText is not null) VolPercentText.Text = pct; } catch { }
+        StartupLog.Write($"TopVolume changed {pct}");
+    }
     private void Queue_Click(object sender, RoutedEventArgs e)
     {
         GoPlayer();

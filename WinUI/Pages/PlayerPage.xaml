@@ -36,7 +36,12 @@
                 <TextBlock x:Name="ArtistText" FontSize="14" Opacity="0.7" TextWrapping="Wrap" MaxWidth="380" />
                 <TextBlock x:Name="QualityText" Opacity="0.55" FontSize="12" />
                 <Grid Width="380" Margin="0,4,0,0">
-                    <Slider x:Name="SeekSlider" Minimum="0" Maximum="100" Value="0" ValueChanged="Seek_ValueChanged" />
+                    <Grid>
+                        <Border x:Name="SeekBubble" Background="#E6000000" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-28,0,0" Visibility="Collapsed" Canvas.ZIndex="10">
+                            <TextBlock x:Name="SeekTimeLabel" Text="0:00" FontSize="12" />
+                        </Border>
+                        <Slider x:Name="SeekSlider" IsThumbToolTipEnabled="False" Minimum="0" Maximum="100" Value="0" ValueChanged="Seek_ValueChanged" />
+                    </Grid>
                 </Grid>
                 <Grid Width="380">
                     <TextBlock x:Name="TimeElapsedText" Text="0:00" FontSize="12" Opacity="0.75" HorizontalAlignment="Left" />
@@ -51,7 +56,13 @@
                 </StackPanel>
                 <Grid Width="380">
                     <SymbolIcon Symbol="Volume" HorizontalAlignment="Left" VerticalAlignment="Center" />
-                    <Slider x:Name="PlayerVolumeSlider" Margin="26,0,0,0" Minimum="0" Maximum="1" StepFrequency="0.02" Value="0.8" ValueChanged="PlayerVolume_Changed" VerticalAlignment="Center" />
+                    <Grid Margin="26,0,0,0">
+                        <Border x:Name="PlayerVolumeBubble" Background="#E6000000" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-26,0,0" Visibility="Collapsed" Canvas.ZIndex="10">
+                            <TextBlock x:Name="PlayerVolumePercentLabel" Text="80%" FontSize="12" />
+                        </Border>
+                        <Slider x:Name="PlayerVolumeSlider" IsThumbToolTipEnabled="False" ToolTipService.ToolTip="80%" Minimum="0" Maximum="1" StepFrequency="0.02" Value="0.8" ValueChanged="PlayerVolume_Changed" VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock x:Name="PlayerVolumeText" Text="80%" FontSize="12" Width="36" VerticalAlignment="Center" Opacity="0.85" />
                 </Grid>
                 <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Left">
                     <Button x:Name="BestPartBtn" Click="BestPart_Click" Content="Best Part" Background="Transparent" FontSize="12" />

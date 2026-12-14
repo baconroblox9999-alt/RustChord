@@ -35,7 +35,7 @@ public static class RowActions
         var arr = JsonSerializer.SerializeToNode(new[] { t });
         var r = RustCore.Call<JsonObject>("queue_play_next", new JsonObject
         {
-            ["state"] = App.State.QueueState, ["tracks_json"] = arr!.ToJsonString(),
+            ["state"] = RustCore.Detach(App.State.QueueState), ["tracks_json"] = arr!.ToJsonString(),
         });
         if (r?["state"] is JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
         App.State.QueueTracks.Add(t);

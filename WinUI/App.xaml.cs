@@ -13,6 +13,8 @@ public partial class App : Application
     public static PlaybackService Playback => _playback ??= new PlaybackService();
     private static DiscordRpcService? _discord;
     public static DiscordRpcService Discord => _discord ??= new DiscordRpcService();
+    private static PartyClientService? _party;
+    public static PartyClientService Party => _party ??= new PartyClientService();
     public static AppState State { get; } = new();
 
     public App()

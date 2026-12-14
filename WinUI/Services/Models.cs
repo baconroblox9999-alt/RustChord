@@ -82,6 +82,12 @@ public sealed class BcSettings
     [JsonPropertyName("eq_gains")] public List<double> EqGains { get; set; } = new() { 0, 0, 0, 0, 0 };
     [JsonPropertyName("google_avatar_url")] public string GoogleAvatarUrl { get; set; } = "";
     [JsonPropertyName("google_account_name")] public string GoogleAccountName { get; set; } = "";
+    [JsonPropertyName("discord_app_id")] public string DiscordAppId { get; set; } = "1543679166967193620";
+    [JsonPropertyName("discord_details_template")] public string DiscordDetailsTemplate { get; set; } = "{title}";
+    [JsonPropertyName("discord_state_template")] public string DiscordStateTemplate { get; set; } = "{artist}";
+    [JsonPropertyName("discord_button_label")] public string DiscordButtonLabel { get; set; } = "Listen with RustChord";
+    [JsonPropertyName("discord_button_url")] public string DiscordButtonUrl { get; set; } = "https://github.com/baconroblox9999-alt/RustChord";
+    [JsonPropertyName("party_server")] public string PartyServer { get; set; } = "https://bitchord-listen-together.onrender.com";
     [JsonPropertyName("volume_persist")] public bool VolumePersist { get; set; } = true;
     [JsonPropertyName("prefer_music_only_video")] public bool PreferMusicOnlyVideo { get; set; } = true;
     [JsonPropertyName("hide_output_pill")] public bool HideOutputPill { get; set; }

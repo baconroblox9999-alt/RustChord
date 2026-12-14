@@ -52,19 +52,22 @@ public sealed class DiscordRpcService
             }
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             long start = now - (long)Math.Max(0, pos);
+            var cfg = App.State.Settings;
+            string Fmt(string? tpl, string fallback) =>
+                string.IsNullOrWhiteSpace(tpl) ? fallback
+                : tpl.Replace("{title}", track.Title).Replace("{artist}", track.Artist).Replace("{album}", track.Album);
             var activity = new JsonObject
             {
-                ["details"] = track.Title,
-                ["state"] = track.Artist,
+                ["details"] = Fmt(cfg.DiscordDetailsTemplate, track.Title),
+                ["state"] = Fmt(cfg.DiscordStateTemplate, track.Artist),
                 ["type"] = 2, // LISTENING
                 ["instance"] = true,
                 ["timestamps"] = dur > 0
                     ? new JsonObject { ["start"] = start, ["end"] = start + (long)dur }
                     : new JsonObject { ["start"] = start },
-                ["buttons"] = new JsonArray
-                {
-                    new JsonObject { ["label"] = "Listen with RustChord", ["url"] = "https://github.com/baconroblox9999-alt/RustChord" },
-                },
+                ["buttons"] = !string.IsNullOrWhiteSpace(cfg.DiscordButtonLabel) && !string.IsNullOrWhiteSpace(cfg.DiscordButtonUrl)
+                    ? new JsonArray { new JsonObject { ["label"] = cfg.DiscordButtonLabel, ["url"] = cfg.DiscordButtonUrl } }
+                    : new JsonArray(),
             };
             await SendActivityAsync(activity);
         }
@@ -103,7 +106,8 @@ public sealed class DiscordRpcService
                 using var cts = new CancellationTokenSource(1200);
                 await pipe.ConnectAsync(cts.Token);
                 _pipe = pipe;
-                var hello = new JsonObject { ["v"] = 1, ["client_id"] = ClientId };
+                var appId = App.State.Settings.DiscordAppId;
+                var hello = new JsonObject { ["v"] = 1, ["client_id"] = string.IsNullOrWhiteSpace(appId) ? ClientId : appId.Trim() };
                 await WriteFrameAsync(0, hello.ToJsonString());
                 _ready = true;
                 StartupLog.Write($"Discord RPC connected on discord-ipc-{i}");

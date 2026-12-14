@@ -80,7 +80,7 @@ public sealed partial class HomePage : Page
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var r = RustCore.Call<System.Text.Json.Nodes.JsonObject>("stats_query", new System.Text.Json.Nodes.JsonObject
-            { ["state"] = App.State.StatsState, ["from"] = now - 90L * 86400, ["to"] = now });
+            { ["state"] = RustCore.Detach(App.State.StatsState), ["from"] = now - 90L * 86400, ["to"] = now });
             var topTitles = (r?["top_tracks"]?.AsArray() ?? new System.Text.Json.Nodes.JsonArray()).Select(a => a[0]!.GetValue<string>()).ToList();
             if (topTitles.Count > 0)
                 ordered = _tracks.OrderBy(t => { int i = topTitles.IndexOf(t.Title); return i < 0 ? int.MaxValue : i; });

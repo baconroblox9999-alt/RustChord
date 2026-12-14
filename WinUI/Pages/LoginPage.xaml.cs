@@ -15,18 +15,18 @@ public sealed partial class LoginPage : Page
         Loaded += async (_, _) =>
         {
             StatusText.Text = SessionStore.HasSession
-                ? "Đã có phiên đăng nhập (từ lần trước). Đăng nhập lại nếu tài khoản đổi."
-                : "Chưa đăng nhập — hãy đăng nhập ở khung bên dưới.";
+                ? L10n.Get("login_already")
+                : L10n.Get("login_not_yet");
             try
             {
                 await Browser.EnsureCoreWebView2Async();
                 Browser.Source = new Uri("https://music.youtube.com");
                 Browser.CoreWebView2.NavigationCompleted += (_, _) =>
-                    StatusText.Text = SessionStore.HasSession ? "Đã có phiên. Nếu vừa đổi tài khoản, bấm Lưu phiên đăng nhập." : "Đăng nhập xong thì bấm “Lưu phiên đăng nhập”.";
+                    StatusText.Text = SessionStore.HasSession ? L10n.Get("login_after_nav_signed") : L10n.Get("login_after_nav_not");
             }
             catch (Exception ex)
             {
-                StatusText.Text = $"WebView2 không khởi động được ({ex.Message}). Cần Microsoft Edge WebView2 Runtime (thường có sẵn trên Windows 11).";
+                StatusText.Text = string.Format(L10n.Get("webview2_failed"), ex.Message);
             }
         };
     }
@@ -35,7 +35,7 @@ public sealed partial class LoginPage : Page
     {
         try
         {
-            if (Browser.CoreWebView2 is null) { StatusText.Text = "Trang đăng nhập chưa sẵn sàng."; return; }
+            if (Browser.CoreWebView2 is null) { StatusText.Text = L10n.Get("page_not_ready"); return; }
             var cookies = await Browser.CoreWebView2.CookieManager.GetCookiesAsync(null);
             var parts = cookies
                 .Where(c => c.Domain.Contains("youtube.com") || c.Domain.Contains("google.com"))
@@ -43,7 +43,7 @@ public sealed partial class LoginPage : Page
             var header = string.Join("; ", parts);
             if (!header.Contains("SAPISID="))
             {
-                StatusText.Text = "Chưa thấy cookie đăng nhập (SAPISID). Hãy đăng nhập tài khoản Google ở khung dưới rồi bấm Lưu lại.";
+                StatusText.Text = L10n.Get("login_no_cookie");
                 return;
             }
             SessionStore.Save(header);
@@ -63,8 +63,8 @@ public sealed partial class LoginPage : Page
             catch (Exception ex) { StartupLog.Write($"YT avatar scrape failed: {ex.Message}"); }
             App.State.Save();
             App.MainWin?.ApplyAccountLabel();
-            App.MainWin?.ShowStatus("YouTube Music: đã đăng nhập ✓");
-            StatusText.Text = "✓ Đã lưu phiên (mã hoá DPAPI). Library/Search/Player giờ dùng tài khoản của bạn.";
+            App.MainWin?.ShowStatus(L10n.Get("yt_status_signed"));
+            StatusText.Text = L10n.Get("login_saved_status");
         }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
@@ -91,7 +91,7 @@ public sealed partial class LoginPage : Page
             await Task.CompletedTask;
         }
         catch { }
-        StatusText.Text = "Đã xoá phiên đăng nhập trên máy này.";
-        App.MainWin?.ShowStatus("YouTube Music: đã đăng xuất");
+        StatusText.Text = L10n.Get("signed_out_status");
+        App.MainWin?.ShowStatus(L10n.Get("yt_status_signed_out"));
     }
 }

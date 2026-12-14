@@ -70,6 +70,20 @@ pub struct Settings {
     /// Google account display name scraped at sign-in (empty = guest).
     #[serde(default)]
     pub google_account_name: String,
+    /// Discord RPC (Kizzy-style customisation).
+    #[serde(default)]
+    pub discord_app_id: String,
+    #[serde(default)]
+    pub discord_details_template: String,
+    #[serde(default)]
+    pub discord_state_template: String,
+    #[serde(default)]
+    pub discord_button_label: String,
+    #[serde(default)]
+    pub discord_button_url: String,
+    /// Listen Together party server base URL (same server the phone app uses).
+    #[serde(default)]
+    pub party_server: String,
 }
 
 impl Default for Settings {
@@ -119,6 +133,12 @@ impl Default for Settings {
             eq_gains: vec![0.0, 0.0, 0.0, 0.0, 0.0],
             google_avatar_url: String::new(),
             google_account_name: String::new(),
+            discord_app_id: "1543679166967193620".into(),
+            discord_details_template: "{title}".into(),
+            discord_state_template: "{artist}".into(),
+            discord_button_label: "Listen with RustChord".into(),
+            discord_button_url: "https://github.com/baconroblox9999-alt/RustChord".into(),
+            party_server: "https://bitchord-listen-together.onrender.com".into(),
         }
     }
 }

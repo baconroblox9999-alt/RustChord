@@ -26,7 +26,7 @@ public static partial class RustCore
     public static void Probe()
     {
         if (DisabledByEnv) { Available = false; ProbeError = "disabled by RUSTCHORD_NORUST=1"; return; }
-        try { Available = BcCoreVersion() == 11002; }
+        try { Available = BcCoreVersion() == 11003; }
         catch (Exception ex) { Available = false; ProbeError = ex.Message; }
     }
 

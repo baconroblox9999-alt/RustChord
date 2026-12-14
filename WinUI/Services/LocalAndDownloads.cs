@@ -53,7 +53,7 @@ public sealed class DownloadService
         var item = new DlItem { Id = track.Id, Title = track.Title, Url = url, DestPath = dest, State = "Queued" };
         var r = RustCore.Call<JsonObject>("dl_enqueue", new JsonObject
         {
-            ["state"] = App.State.DownloadState,
+            ["state"] = RustCore.Detach(App.State.DownloadState),
             ["item"] = System.Text.Json.JsonSerializer.SerializeToNode(item),
         });
         if (r?["state"] is JsonObject st) App.State.DownloadState = RustCore.Detach(st)!;
@@ -114,7 +114,7 @@ public sealed class DownloadService
             var actual = (ulong)new FileInfo(item.DestPath).Length;
             var r = RustCore.Call<JsonObject>("dl_verify", new JsonObject
             {
-                ["state"] = App.State.DownloadState, ["id"] = item.Id,
+                ["state"] = RustCore.Detach(App.State.DownloadState), ["id"] = item.Id,
                 ["actual"] = actual, ["expected"] = total,
             });
             if (r?["state"] is JsonObject st) App.State.DownloadState = RustCore.Detach(st)!;
@@ -122,7 +122,7 @@ public sealed class DownloadService
             // played-only cache bookkeeping (1.8): insert after successful download
             var cr = RustCore.Call<JsonObject>("cache_insert", new JsonObject
             {
-                ["state"] = App.State.CacheState, ["id"] = item.Id, ["size"] = actual,
+                ["state"] = RustCore.Detach(App.State.CacheState), ["id"] = item.Id, ["size"] = actual,
             });
             if (cr?["state"] is JsonObject cst) App.State.CacheState = RustCore.Detach(cst)!;
         }
@@ -130,7 +130,7 @@ public sealed class DownloadService
         {
             var r = RustCore.Call<JsonObject>("dl_verify", new JsonObject
             {
-                ["state"] = App.State.DownloadState, ["id"] = item.Id, ["actual"] = 0, ["expected"] = ulong.MaxValue,
+                ["state"] = RustCore.Detach(App.State.DownloadState), ["id"] = item.Id, ["actual"] = 0, ["expected"] = ulong.MaxValue,
             });
             _ = r;
             App.State.StatusMessage = "Storage full — download paused. Free space and press Resume.";

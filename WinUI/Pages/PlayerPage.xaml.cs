@@ -15,6 +15,16 @@ public sealed partial class PlayerPage : Page
     public PlayerPage()
     {
         InitializeComponent();
+        SeekSlider.PointerPressed += (s, e) => SeekBubble.Visibility = Visibility.Visible;
+        SeekSlider.PointerReleased += (s, e) => SeekBubble.Visibility = Visibility.Collapsed;
+        SeekSlider.PointerCaptureLost += (s, e) => SeekBubble.Visibility = Visibility.Collapsed;
+        SeekSlider.PointerEntered += (s, e) => SeekBubble.Visibility = Visibility.Visible;
+        SeekSlider.PointerExited += (s, e) => SeekBubble.Visibility = Visibility.Collapsed;
+        PlayerVolumeSlider.PointerPressed += (s, e) => { PlayerVolumePercentLabel.Text = $"{(int)Math.Round(PlayerVolumeSlider.Value * 100)}%"; PlayerVolumeBubble.Visibility = Visibility.Visible; };
+        PlayerVolumeSlider.PointerReleased += (s, e) => PlayerVolumeBubble.Visibility = Visibility.Collapsed;
+        PlayerVolumeSlider.PointerCaptureLost += (s, e) => PlayerVolumeBubble.Visibility = Visibility.Collapsed;
+        PlayerVolumeSlider.PointerEntered += (s, e) => { PlayerVolumePercentLabel.Text = $"{(int)Math.Round(PlayerVolumeSlider.Value * 100)}%"; PlayerVolumeBubble.Visibility = Visibility.Visible; };
+        PlayerVolumeSlider.PointerExited += (s, e) => PlayerVolumeBubble.Visibility = Visibility.Collapsed;
         Loaded += async (_, _) =>
         {
             // Attach to VideoHost only when the user turns Video on (see Video_Click);
@@ -219,12 +229,21 @@ public sealed partial class PlayerPage : Page
     private static string Fmt(double s) => s <= 0 ? "0:00" : TimeSpan.FromSeconds(s).ToString(@"m\:ss");
 
     private void PlayerVolume_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-        => App.Playback.SetVolume(e.NewValue);
+    {
+        try { App.Playback.SetVolume(e.NewValue); } catch { }
+        var pct = $"{(int)Math.Round(e.NewValue * 100)}%";
+        try { ToolTipService.SetToolTip(PlayerVolumeSlider, pct); } catch { }
+        try { if (PlayerVolumePercentLabel is not null) PlayerVolumePercentLabel.Text = pct; } catch { }
+        try { if (PlayerVolumeText is not null) PlayerVolumeText.Text = pct; } catch { }
+    }
 
     private void Seek_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         var dur = App.Playback.DurationSecs;
         if (dur <= 0) return;
+        var t = Fmt(e.NewValue * dur / 100.0);
+        try { ToolTipService.SetToolTip(SeekSlider, t); } catch { }
+        try { if (SeekTimeLabel is not null) SeekTimeLabel.Text = t; } catch { }
         _seeking = true;
         App.Playback.Seek(TimeSpan.FromSeconds(e.NewValue * dur / 100.0));
         _seeking = false;
@@ -237,7 +256,7 @@ public sealed partial class PlayerPage : Page
     private async void Shuffle_Click(object sender, RoutedEventArgs e)
     {
         var r = RustCore.Call<System.Text.Json.Nodes.JsonObject>("queue_set_shuffle", new System.Text.Json.Nodes.JsonObject
-        { ["state"] = App.State.QueueState, ["on"] = ShuffleTgl.IsChecked == true, ["reseed"] = Environment.TickCount });
+        { ["state"] = RustCore.Detach(App.State.QueueState), ["on"] = ShuffleTgl.IsChecked == true, ["reseed"] = Environment.TickCount });
         if (r?["state"] is System.Text.Json.Nodes.JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
         await Task.CompletedTask;
     }

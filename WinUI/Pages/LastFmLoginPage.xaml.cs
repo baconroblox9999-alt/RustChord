@@ -15,8 +15,8 @@ public sealed partial class LastFmLoginPage : Page
         Loaded += async (_, _) =>
         {
             StatusText.Text = SessionStore.TryLoadNamed("lastfm")
-                ? "Đã có phiên Last.fm từ lần trước."
-                : "Chưa đăng nhập Last.fm — hãy đăng nhập ở khung bên dưới.";
+                ? L10n.Get("lastfm_already")
+                : L10n.Get("lastfm_not_yet");
             try
             {
                 await Browser.EnsureCoreWebView2Async();
@@ -24,7 +24,7 @@ public sealed partial class LastFmLoginPage : Page
             }
             catch (Exception ex)
             {
-                StatusText.Text = $"WebView2 không khởi động được ({ex.Message}). Cần Microsoft Edge WebView2 Runtime.";
+                StatusText.Text = string.Format(L10n.Get("webview2_failed"), ex.Message);
             }
         };
     }
@@ -33,7 +33,7 @@ public sealed partial class LastFmLoginPage : Page
     {
         try
         {
-            if (Browser.CoreWebView2 is null) { StatusText.Text = "Trang chưa sẵn sàng."; return; }
+            if (Browser.CoreWebView2 is null) { StatusText.Text = L10n.Get("page_not_ready"); return; }
             var cookies = await Browser.CoreWebView2.CookieManager.GetCookiesAsync(null);
             var parts = cookies
                 .Where(c => c.Domain.Contains("last.fm"))
@@ -41,12 +41,12 @@ public sealed partial class LastFmLoginPage : Page
             var header = string.Join("; ", parts);
             if (!header.Contains("session") && !header.Contains("lastfm") && !header.Contains("dwf_"))
             {
-                StatusText.Text = "Chưa thấy cookie đăng nhập Last.fm. Hãy đăng nhập xong rồi bấm Lưu lại.";
+                StatusText.Text = L10n.Get("lastfm_no_cookie");
                 return;
             }
             SessionStore.SaveNamed("lastfm", header);
-            App.MainWin?.ShowStatus("Last.fm: đã đăng nhập ✓");
-            StatusText.Text = "✓ Đã lưu phiên Last.fm (mã hoá DPAPI). FM Bot/Discord sẽ nhận scrobble qua tài khoản này.";
+            App.MainWin?.ShowStatus(L10n.Get("lastfm_status_signed"));
+            StatusText.Text = L10n.Get("lastfm_saved_status");
         }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
@@ -64,6 +64,6 @@ public sealed partial class LastFmLoginPage : Page
         }
         catch { }
         try { File.Delete(Path.Combine(App.State.DataDir, "lastfm-session.dat")); } catch { }
-        StatusText.Text = "Đã xoá phiên Last.fm trên máy này.";
+        StatusText.Text = L10n.Get("signed_out_status");
     }
 }

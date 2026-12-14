@@ -18,7 +18,7 @@ public sealed partial class RadioPage : Page
                 var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 var r = RustCore.Call<System.Text.Json.Nodes.JsonObject>("stats_query", new System.Text.Json.Nodes.JsonObject
                 {
-                    ["state"] = App.State.StatsState, ["from"] = now - 90L * 86400, ["to"] = now,
+                    ["state"] = RustCore.Detach(App.State.StatsState), ["from"] = now - 90L * 86400, ["to"] = now,
                 });
                 var artists = r?["top_artists"]?.AsArray().Select(a => a[0]!.GetValue<string>()).ToList() ?? new();
                 ArtistList.ItemsSource = artists;

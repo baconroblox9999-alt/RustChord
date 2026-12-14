@@ -76,7 +76,11 @@ public sealed class PlaybackService
             StartupLog.Write("SMTC/session wiring ok");
         }
         catch (Exception ex) { StartupLog.Write($"SMTC/session wiring failed {ex.GetType().Name}: {ex.Message}"); }
-        TrackChanged += t => App.Discord.Update(t, 0, t?.DurationSecs ?? 0);
+        TrackChanged += t =>
+        {
+            App.Discord.Update(t, 0, t?.DurationSecs ?? 0);
+            App.Party.OnLocalTrackChanged(t);
+        };
         _posTimer = new System.Timers.Timer(App.State.Settings?.LiteMode == true ? 500 : 250);
         _posTimer.Elapsed += (_, _) =>
         {
@@ -144,7 +148,7 @@ public sealed class PlaybackService
 
     private void AdvanceSilent(int step)
     {
-        var r = RustCore.Call<JsonObject>("queue_advance", new JsonObject { ["state"] = App.State.QueueState, ["step"] = step });
+        var r = RustCore.Call<JsonObject>("queue_advance", new JsonObject { ["state"] = RustCore.Detach(App.State.QueueState), ["step"] = step });
         if (r?["state"] is JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
     }
 
@@ -265,7 +269,7 @@ public sealed class PlaybackService
         try
         {
             var cr = RustCore.Call<JsonObject>("cache_insert", new JsonObject
-            { ["state"] = App.State.CacheState, ["id"] = track.Id, ["size"] = new FileInfo(path).Length });
+            { ["state"] = RustCore.Detach(App.State.CacheState), ["id"] = track.Id, ["size"] = new FileInfo(path).Length });
             if (cr?["state"] is JsonObject cst) App.State.CacheState = RustCore.Detach(cst)!;
         }
         catch (Exception ex) { StartupLog.Write($"cache_insert failed: {ex.Message}"); }
@@ -351,7 +355,7 @@ public sealed class PlaybackService
             try
             {
                 var cr = RustCore.Call<JsonObject>("cache_insert", new JsonObject
-                { ["state"] = App.State.CacheState, ["id"] = track.Id, ["size"] = size });
+                { ["state"] = RustCore.Detach(App.State.CacheState), ["id"] = track.Id, ["size"] = size });
                 if (cr?["state"] is JsonObject cst) App.State.CacheState = RustCore.Detach(cst)!;
             }
             catch (Exception ex) { StartupLog.Write($"cache_insert failed: {ex.Message}"); }
@@ -467,7 +471,7 @@ public sealed class PlaybackService
 
     public async Task NextAsync()
     {
-        var r = RustCore.Call<JsonObject>("queue_advance", new JsonObject { ["state"] = App.State.QueueState, ["step"] = 1 });
+        var r = RustCore.Call<JsonObject>("queue_advance", new JsonObject { ["state"] = RustCore.Detach(App.State.QueueState), ["step"] = 1 });
         if (r?["state"] is JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
         var cur = r?["current"]?.Deserialize<Track>(RustCore.JsonOpts);
         if (cur is not null) await PlayTrackAsync(cur);
@@ -477,7 +481,7 @@ public sealed class PlaybackService
     {
         var pos = Player.PlaybackSession?.Position.TotalSeconds ?? 0;
         if (pos > 3) { Seek(TimeSpan.Zero); return; } // standard: restart track
-        var r = RustCore.Call<JsonObject>("queue_advance", new JsonObject { ["state"] = App.State.QueueState, ["step"] = -1 });
+        var r = RustCore.Call<JsonObject>("queue_advance", new JsonObject { ["state"] = RustCore.Detach(App.State.QueueState), ["step"] = -1 });
         if (r?["state"] is JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
         var cur = r?["current"]?.Deserialize<Track>(RustCore.JsonOpts);
         if (cur is not null) await PlayTrackAsync(cur);
@@ -495,8 +499,18 @@ public sealed class PlaybackService
         await NextAsync();
     }
 
-    public void TogglePlayPause() { if (Player.PlaybackSession?.PlaybackState == MediaPlaybackState.Playing) Player.Pause(); else Player.Play(); PlayStateChanged?.Invoke(); }
-    public void Seek(TimeSpan t) { try { Player.PlaybackSession.Position = t; } catch { } }
+    public void TogglePlayPause()
+    {
+        bool wasPlaying = IsPlaying;
+        if (wasPlaying) Player.Pause(); else Player.Play();
+        PlayStateChanged?.Invoke();
+        App.Party.OnLocalTransport(wasPlaying ? "pause" : "play", PositionSecs);
+    }
+    public void Seek(TimeSpan t)
+    {
+        try { Player.PlaybackSession.Position = t; } catch { }
+        App.Party.OnLocalTransport("seek", t.TotalSeconds);
+    }
     public double PositionSecs => Player.PlaybackSession?.Position.TotalSeconds ?? 0;
     public double DurationSecs => Player.PlaybackSession?.NaturalDuration.TotalSeconds ?? Current?.DurationSecs ?? 0;
     public void SetVolume(double v01) { Player.Volume = Math.Clamp(v01, 0, 1); }
@@ -536,7 +550,7 @@ public sealed class PlaybackService
             ["album"] = Current.Album, ["secs_listened"] = _listenAccum,
             ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), ["counted"] = false,
         };
-        var r = RustCore.Call<JsonObject>("stats_record", new JsonObject { ["state"] = App.State.StatsState, ["event"] = ev, ["duration"] = Current.DurationSecs });
+        var r = RustCore.Call<JsonObject>("stats_record", new JsonObject { ["state"] = RustCore.Detach(App.State.StatsState), ["event"] = ev, ["duration"] = Current.DurationSecs });
         if (r?["state"] is JsonObject st) App.State.StatsState = RustCore.Detach(st)!;
         _listenAccum = 0;
     }

@@ -132,7 +132,13 @@
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                 <SymbolIcon Symbol="Volume" VerticalAlignment="Center" />
-                <Slider x:Name="VolSlider" Width="110" Minimum="0" Maximum="1" StepFrequency="0.02" Value="0.8" ValueChanged="Vol_ValueChanged" VerticalAlignment="Center" />
+                <Grid>
+                    <Border x:Name="VolPercentBubble" Background="#E6000000" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-26,0,0" Visibility="Collapsed" Canvas.ZIndex="10">
+                        <TextBlock x:Name="VolPercentLabel" Text="80%" FontSize="12" />
+                    </Border>
+                    <Slider x:Name="VolSlider" IsThumbToolTipEnabled="False" ToolTipService.ToolTip="80%" Width="110" Minimum="0" Maximum="1" StepFrequency="0.02" Value="0.8" ValueChanged="Vol_ValueChanged" VerticalAlignment="Center" />
+                </Grid>
+                <TextBlock x:Name="VolPercentText" Text="80%" FontSize="12" Width="36" VerticalAlignment="Center" Opacity="0.85" />
                 <Button Click="Output_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Output device"><FontIcon Glyph="&#xE7F1;" /></Button>
                 <Button Click="Lyrics_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Lyrics"><SymbolIcon Symbol="Comment" /></Button>
                 <Button Click="Queue_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Queue"><FontIcon Glyph="&#xE8FD;" /></Button>

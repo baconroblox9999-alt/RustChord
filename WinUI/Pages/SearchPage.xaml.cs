@@ -131,7 +131,7 @@ public sealed partial class SearchPage : Page
         var arr = System.Text.Json.JsonSerializer.SerializeToNode(new[] { t });
         var r = RustCore.Call<System.Text.Json.Nodes.JsonObject>("queue_play_next", new System.Text.Json.Nodes.JsonObject
         {
-            ["state"] = App.State.QueueState, ["tracks_json"] = arr!.ToJsonString(),
+            ["state"] = RustCore.Detach(App.State.QueueState), ["tracks_json"] = arr!.ToJsonString(),
         });
         if (r?["state"] is System.Text.Json.Nodes.JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
         App.State.QueueTracks.Add(t); App.State.Save();
