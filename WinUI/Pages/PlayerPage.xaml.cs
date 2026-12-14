@@ -23,7 +23,9 @@ public sealed partial class PlayerPage : Page
             RefreshHeader();
             await LoadLyricsAsync();
             QueueList.ItemsSource = TrackRow.From(App.State.QueueTracks.ToList());
-            _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(App.State.Settings.LiteMode ? 500 : 250) };
+            // 100ms tick so the karaoke sweep interpolates smoothly (Apple-style);
+            // run rebuilds are a few dozen text runs — cheap even on old CPUs.
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             _timer.Tick += (_, _) => Tick();
             _timer.Start();
         };
@@ -50,6 +52,7 @@ public sealed partial class PlayerPage : Page
         QualityText.Text = string.IsNullOrEmpty(t.SourceQuality) ? t.Source : t.SourceQuality;
         ArtworkFallback.Visibility = Visibility.Visible;
         ArtworkImg.Source = null;
+        BgArtwork.Source = null;
         if (!string.IsNullOrEmpty(t.ArtworkUrl) && Uri.TryCreate(t.ArtworkUrl, UriKind.Absolute, out var uri))
         {
             // Lite mode decodes at 256px — old GPUs/CPUs never touch full-res art.
@@ -57,44 +60,166 @@ public sealed partial class PlayerPage : Page
             bmp.ImageOpened += (_, _) => { ArtworkImg.Source = bmp; ArtworkFallback.Visibility = Visibility.Collapsed; };
             bmp.ImageFailed += (_, _) => { };
             ArtworkImg.Source = bmp;
+            // 24px decode stretched full-screen = genuine smooth blur (cheap on old CPUs).
+            try { BgArtwork.Source = new BitmapImage(uri) { DecodePixelWidth = 24 }; } catch { }
         }
         VideoHost.Visibility = t.IsVideo && VideoTgl.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PlayIcon.Symbol = App.Playback.IsPlaying ? Symbol.Pause : Symbol.Play;
     }
 
+    private int _activeLineIdx = -2;
+    private int _activeWordIdx = -2;
+
     private async Task LoadLyricsAsync()
     {
         var t = App.Playback.Current;
         if (t is null) return;
-        if (App.State.Settings.HideLyricsPreview) { LyricsSourceText.Text = "(preview hidden)"; LyricsList.ItemsSource = null; return; }
+        // Clear the previous track's lines IMMEDIATELY so stale lyrics never
+        // float over the new song while the next fetch is in flight.
+        _lyrics = new();
+        _activeLineIdx = -2; _activeWordIdx = -2;
+        UpdateLyricsPanel(force: true);
+        if (App.State.Settings.HideLyricsPreview) { LyricsSourceText.Text = "(preview hidden)"; _lyrics = new(); UpdateLyricsPanel(force: true); return; }
         try
         {
             _lyrics = await App.Playback.GetLyricsAsync(t);
-            LyricsList.ItemsSource = _lyrics;
+            StartupLog.Write($"Lyrics loaded count={_lyrics.Count} for {t.Id}");
             LyricsSourceText.Text = _lyrics.Count == 0 ? "no lyrics found" : $"{_lyrics.Count} lines";
+            _activeLineIdx = -2; _activeWordIdx = -2;
+            UpdateLyricsPanel(force: true);
         }
-        catch (Exception ex) { LyricsSourceText.Text = ex.Message; }
+        catch (Exception ex) { LyricsSourceText.Text = ex.Message; StartupLog.Write($"Lyrics load failed: {ex.Message}"); }
+    }
+
+    private int ActiveLineIndex(double pos)
+    {
+        int idx = -1;
+        for (int i = 0; i < _lyrics.Count; i++) if (pos >= _lyrics[i].Start) idx = i;
+        return idx;
+    }
+
+    private void UpdateLyricsPanel(bool force = false)
+    {
+        var pos = App.Playback.PositionSecs;
+        int idx = ActiveLineIndex(pos);
+        if (idx < 0 || _lyrics.Count == 0)
+        {
+            if (force || _activeLineIdx != -1)
+            {
+                PrevLineText.Text = "";
+                CurrentLineRich.Blocks.Clear();
+                NextLineText.Text = _lyrics.Count > 0 ? _lyrics[0].Text : "";
+                _activeLineIdx = -1; _activeWordIdx = -1;
+            }
+            return;
+        }
+        var line = _lyrics[idx];
+        int wordIdx = -1;
+        if (line.Words.Count > 0)
+            for (int i = 0; i < line.Words.Count; i++) if (pos >= line.Words[i].Start) wordIdx = i;
+
+        bool lineChanged = force || idx != _activeLineIdx;
+        if (lineChanged)
+        {
+            PrevLineText.Text = idx > 0 ? _lyrics[idx - 1].Text : "";
+            NextLineText.Text = idx + 1 < _lyrics.Count ? _lyrics[idx + 1].Text : "";
+            _activeLineIdx = idx;
+            FadeIn(CurrentLineRich);
+        }
+        // Plain lines: rebuild only on line change. Word-timed lines rebuild
+        // every tick so the current word sweeps smoothly (alpha interpolation).
+        if (line.Words.Count == 0 && !lineChanged && !force) return;
+        _activeWordIdx = wordIdx;
+
+        CurrentLineRich.Blocks.Clear();
+        var para = new Microsoft.UI.Xaml.Documents.Paragraph { TextAlignment = TextAlignment.Right };
+        var white = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
+        var dim = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(120, 255, 255, 255));
+        if (line.Words.Count > 0)
+        {
+            for (int i = 0; i < line.Words.Count; i++)
+            {
+                var w = line.Words[i];
+                Microsoft.UI.Xaml.Media.Brush brush;
+                if (i < wordIdx) brush = white;
+                else if (i == wordIdx)
+                {
+                    double span = Math.Max(0.001, w.End - w.Start);
+                    double p = Math.Clamp((pos - w.Start) / span, 0, 1);
+                    byte a = (byte)(140 + (255 - 140) * p);
+                    brush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(a, 255, 255, 255));
+                }
+                else brush = dim;
+                para.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = w.Text + " ", Foreground = brush });
+            }
+        }
+        else
+        {
+            para.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = line.Instrumental ? "♪" : line.Text, Foreground = white });
+        }
+        CurrentLineRich.Blocks.Add(para);
+    }
+
+    private void FadeIn(UIElement el)
+    {
+        try
+        {
+            var anim = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+            {
+                From = 0.35,
+                To = 1.0,
+                Duration = TimeSpan.FromMilliseconds(App.State.Settings.LiteMode ? 120 : 300),
+                EasingFunction = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut },
+            };
+            var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(anim, el);
+            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(anim, "Opacity");
+            sb.Children.Add(anim);
+            sb.Begin();
+        }
+        catch { }
+    }
+
+    private void LyricsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        bool showLyrics = LyricsToggleBtn.IsChecked == true;
+        LyricsView.Visibility = showLyrics ? Visibility.Visible : Visibility.Collapsed;
+        if (showLyrics) { _activeLineIdx = -2; UpdateLyricsPanel(force: true); }
+    }
+
+    private void ClosePlayer_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.MainWin?.IsFullscreen == true) App.MainWin.ToggleFullscreen();
+        else App.MainWin?.SetActive("home");
+    }
+
+    private void Fullscreen_Click(object sender, RoutedEventArgs e) => App.MainWin?.ToggleFullscreen();
+
+    private void QueueToggle_Click(object sender, RoutedEventArgs e)
+    {
+        QueueDrawer.Visibility = QueueToggleBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void ShowQueue()
+    {
+        QueueToggleBtn.IsChecked = true;
+        QueueDrawer.Visibility = Visibility.Visible;
     }
 
     private void Tick()
     {
         var pos = App.Playback.PositionSecs; var dur = App.Playback.DurationSecs;
         if (dur > 0 && !_seeking) SeekSlider.Value = pos * 100.0 / dur;
-        TimeText.Text = App.State.Settings.ShowTotalDuration
-            ? $"{Fmt(pos)} / {Fmt(dur)}"
-            : $"{Fmt(pos)} / -{Fmt(Math.Max(0, dur - pos))}";
-        if (_lyrics.Count > 0)
-        {
-            int idx = -1;
-            for (int i = 0; i < _lyrics.Count; i++) if (pos >= _lyrics[i].Start) idx = i;
-            if (idx >= 0 && LyricsList.SelectedIndex != idx)
-            {
-                LyricsList.SelectedIndex = idx;
-                try { LyricsList.ScrollIntoView(_lyrics[idx], ScrollIntoViewAlignment.Leading); } catch { }
-            }
-        }
+        TimeElapsedText.Text = Fmt(pos);
+        TimeRemainingText.Text = App.State.Settings.ShowTotalDuration
+            ? Fmt(dur)
+            : $"-{Fmt(Math.Max(0, dur - pos))}";
+        if (LyricsView.Visibility == Visibility.Visible) UpdateLyricsPanel();
     }
     private static string Fmt(double s) => s <= 0 ? "0:00" : TimeSpan.FromSeconds(s).ToString(@"m\:ss");
+
+    private void PlayerVolume_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        => App.Playback.SetVolume(e.NewValue);
 
     private void Seek_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {

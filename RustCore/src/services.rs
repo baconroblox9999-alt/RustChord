@@ -284,7 +284,7 @@ pub struct BackupManifest {
 }
 impl BackupManifest {
     pub fn build(playlists: Vec<crate::model::Playlist>, liked_ids: Vec<String>, settings_json: String, now: i64) -> Self {
-        Self { app_version: "1.10.1".into(), created_unix: now, playlists, liked_ids, settings_json, contains_credentials: false }
+        Self { app_version: "1.10.2".into(), created_unix: now, playlists, liked_ids, settings_json, contains_credentials: false }
     }
 }
 

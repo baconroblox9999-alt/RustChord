@@ -10,24 +10,22 @@
             <ToggleSwitch x:Name="LiteModeTgl" Header="Lite mode (default ON — disables Mica/blur/animations, 256px art)" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="MicaTgl" Header="Mica backdrop (needs Lite off)" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="AnimTgl" Header="Animations (needs Lite off)" Toggled="Setting_Toggled" />
-            <ToggleSwitch x:Name="HwAccelTgl" Header="Hardware acceleration hints" Toggled="Setting_Toggled" />
+            <ToggleSwitch x:Name="HwAccelTgl" Header="Hardware acceleration hints" Toggled="Setting_Toggled" /><TextBlock x:Name="CpuInfoText" Opacity="0.8" TextWrapping="Wrap" Margin="0,8,0,0" Text="CPU: (not scanned yet)" /><Button x:Name="ScanCpuBtn" Click="ScanCpu_Click" Margin="0,6,0,0">Scan CPU — auto Lite Mode</Button>
 
-            </StackPanel></Border><Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4,0,10"><StackPanel Spacing="2"><TextBlock Text="Playback" FontSize="17" FontWeight="SemiBold" Margin="0,10,0,0" />
-            <StackPanel Orientation="Horizontal" Spacing="10">
+            </StackPanel></Border><Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4,0,10"><StackPanel Spacing="2"><TextBlock Text="Automix, Gapless &amp; Crossfade" FontSize="17" FontWeight="SemiBold" Margin="0,8,0,0" /><StackPanel Orientation="Horizontal" Spacing="10">
                 <TextBlock Text="Crossfade (s)" VerticalAlignment="Center" />
                 <Slider x:Name="CrossfadeSlider" Width="220" Minimum="0" Maximum="12" StepFrequency="1" ValueChanged="Crossfade_Changed" />
                 <TextBlock x:Name="CrossfadeVal" VerticalAlignment="Center" />
             </StackPanel>
             <ToggleSwitch x:Name="AutomixTgl" Header="Automix" Toggled="Setting_Toggled" />
-            <ToggleSwitch x:Name="GaplessTgl" Header="Gapless" Toggled="Setting_Toggled" />
+            <ToggleSwitch x:Name="GaplessTgl" Header="Gapless" Toggled="Setting_Toggled" /></StackPanel></Border><Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4,0,10"><StackPanel Spacing="2"><TextBlock Text="Equalizer" FontSize="17" FontWeight="SemiBold" Margin="0,8,0,0" /><ToggleSwitch x:Name="EqTgl" Header="Equalizer" Toggled="Setting_Toggled" /><StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Text="Preset" VerticalAlignment="Center" /><ComboBox x:Name="EqPresetBox" SelectionChanged="EqPreset_Changed"><ComboBoxItem Content="Flat" Tag="Flat" /><ComboBoxItem Content="Bass boost" Tag="Bass" /><ComboBoxItem Content="Vocal" Tag="Vocal" /><ComboBoxItem Content="Treble" Tag="Treble" /><ComboBoxItem Content="Custom" Tag="Custom" /></ComboBox></StackPanel><StackPanel Orientation="Horizontal" Spacing="16"><StackPanel><TextBlock Text="60 Hz" HorizontalAlignment="Center" /><Slider x:Name="Eq0" Width="90" Minimum="-12" Maximum="12" StepFrequency="1" Tag="0" ValueChanged="EqSlider_Changed" /></StackPanel><StackPanel><TextBlock Text="230 Hz" HorizontalAlignment="Center" /><Slider x:Name="Eq1" Width="90" Minimum="-12" Maximum="12" StepFrequency="1" Tag="1" ValueChanged="EqSlider_Changed" /></StackPanel><StackPanel><TextBlock Text="910 Hz" HorizontalAlignment="Center" /><Slider x:Name="Eq2" Width="90" Minimum="-12" Maximum="12" StepFrequency="1" Tag="2" ValueChanged="EqSlider_Changed" /></StackPanel><StackPanel><TextBlock Text="3.6 kHz" HorizontalAlignment="Center" /><Slider x:Name="Eq3" Width="90" Minimum="-12" Maximum="12" StepFrequency="1" Tag="3" ValueChanged="EqSlider_Changed" /></StackPanel><StackPanel><TextBlock Text="14 kHz" HorizontalAlignment="Center" /><Slider x:Name="Eq4" Width="90" Minimum="-12" Maximum="12" StepFrequency="1" Tag="4" ValueChanged="EqSlider_Changed" /></StackPanel></StackPanel><TextBlock Opacity="0.65" FontSize="12" TextWrapping="Wrap" Text="Band gains feed the Rust biquad/limiter maths (peaking filters per band)." /></StackPanel></Border><Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4,0,10"><StackPanel Spacing="2"><TextBlock Text="Playback" FontSize="17" FontWeight="SemiBold" Margin="0,10,0,0" />
+            
             <ToggleSwitch x:Name="LoudTgl" Header="Loudness normalisation" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="LimiterTgl" Header="Limiter (peak)" Toggled="Setting_Toggled" />
-            <ToggleSwitch x:Name="EqTgl" Header="Equalizer" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="SleepFadeTgl" Header="Sleep timer 30s fade-out" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="AutoplayTgl" Header="Autoplay (tops up queue)" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="TotalDurTgl" Header="Show total duration (not time-left)" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="HideLyricsPreviewTgl" Header="Hide Lyrics Preview" Toggled="Setting_Toggled" />
-            <ToggleSwitch x:Name="DisableCanvasTgl" Header="Disable Spotify Canvas" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="DisableBlendTgl" Header="Disable blend effects (plain white icons/text)" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="PreferMusicOnlyTgl" Header="Prefer music-only version for videos" Toggled="Setting_Toggled" />
             <StackPanel Orientation="Horizontal" Spacing="10">
@@ -110,7 +108,7 @@
             </StackPanel></Border><Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4,0,10"><StackPanel Spacing="2"><TextBlock Text="Integrations &amp; accounts" FontSize="17" FontWeight="SemiBold" Margin="0,10,0,0" />
             <ToggleSwitch x:Name="DiscordTgl" Header="Discord Rich Presence" Toggled="Setting_Toggled" />
             <ToggleSwitch x:Name="LastfmTgl" Header="Scrobble to Last.fm (offline-queued)" Toggled="Setting_Toggled" />
-            <ToggleSwitch x:Name="LbTgl" Header="Scrobble to ListenBrainz (offline-queued)" Toggled="Setting_Toggled" />
+            <ToggleSwitch x:Name="LbTgl" Header="Scrobble to ListenBrainz (offline-queued)" Toggled="Setting_Toggled" /><StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0"><Button Click="LastFmSignIn_Click">Sign in to Last.fmâ€¦ (WebView2, for FM Bot)</Button><TextBlock x:Name="LastFmStateText" VerticalAlignment="Center" Opacity="0.8" /></StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBox x:Name="PartyBox" Width="380" PlaceholderText="Party invite link (bitchord://party/…)" />
                 <Button Click="JoinParty_Click">Join party</Button>
@@ -124,13 +122,13 @@
             </StackPanel></Border><Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4,0,10"><StackPanel Spacing="2"><TextBlock Text="Backup &amp; updates" FontSize="17" FontWeight="SemiBold" Margin="0,10,0,0" />
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Click="ExportBackup_Click">Export backup (local JSON, no credentials)</Button>
-                <Button Click="CheckUpdates_Click">Check for updates</Button>
+                <Button Click="CheckUpdates_Click" IsEnabled="False" Opacity="0.5">Check for updates</Button><TextBlock Opacity="0.6" FontSize="12" Text="Temporarily off — update checking is not tested yet." />
             </StackPanel>
             </StackPanel></Border><TextBlock x:Name="VersionText" Opacity="0.75" TextWrapping="Wrap" />
             <Border BorderThickness="0,1,0,0" BorderBrush="#FF2C2C2E" Padding="0,10,0,0" Margin="0,6,0,0">
                 <StackPanel Spacing="3">
-                    <TextBlock Text="RustChord — BitChord chơi theo kiểu Rust" FontWeight="SemiBold" />
-                    <TextBlock Opacity="0.75" TextWrapping="Wrap" Text="Ứng dụng gốc BitChord thuộc về kushagrasinghx (https://github.com/kushagrasinghx/BitChord). RustChord là bản dựng lại bằng WinUI 3 + Rust core bởi J4ked3v, tối ưu cho máy CPU đời cũ." />
+                    <TextBlock Text="RustChord — BitChord, the Rust way" FontWeight="SemiBold" />
+                    <TextBlock Opacity="0.75" TextWrapping="Wrap" Text="Original app BitChord by kushagrasinghx (https://github.com/kushagrasinghx/BitChord). RustChord is a WinUI 3 + Rust rebuild by J4ked3v, optimized for older CPUs." />
                 </StackPanel>
             </Border>
         </StackPanel>

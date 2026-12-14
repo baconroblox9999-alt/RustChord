@@ -58,6 +58,18 @@ pub struct Settings {
     /// "apkround", "mark" (SVG mark), "logo" (PNG logo).
     #[serde(default)]
     pub app_icon: String,
+    /// Equalizer preset name (Flat/Bass/Vocal/Treble/Custom).
+    #[serde(default)]
+    pub eq_preset: String,
+    /// Per-band EQ gains dB for [60, 230, 910, 3.6k, 14k] Hz.
+    #[serde(default)]
+    pub eq_gains: Vec<f64>,
+    /// Google/YouTube account avatar URL scraped at sign-in (empty = guest).
+    #[serde(default)]
+    pub google_avatar_url: String,
+    /// Google account display name scraped at sign-in (empty = guest).
+    #[serde(default)]
+    pub google_account_name: String,
 }
 
 impl Default for Settings {
@@ -103,6 +115,10 @@ impl Default for Settings {
             preferred_quality: "High".into(),
             language: String::new(),
             app_icon: "apk".into(),
+            eq_preset: "Flat".into(),
+            eq_gains: vec![0.0, 0.0, 0.0, 0.0, 0.0],
+            google_avatar_url: String::new(),
+            google_account_name: String::new(),
         }
     }
 }

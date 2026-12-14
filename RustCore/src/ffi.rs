@@ -19,7 +19,7 @@ fn dispatch(req: &str) -> String {
     let f = |k: &str| get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
     let result: Result<serde_json::Value, String> = (|| {
         Ok(match cmd {
-            "version" => serde_json::json!({"app":"BitChord","core":"1.10.1","ui":"WinUI3"}),
+            "version" => serde_json::json!({"app":"BitChord","core":"1.10.2","ui":"WinUI3"}),
             "normalize" => serde_json::json!({"key": crate::model::normalize_match_key(&s("text"))}),
             "parse_lrc" => {
                 let lines = crate::lyrics::parse_lrc(&s("text"), f("offset"));
@@ -154,7 +154,7 @@ pub extern "C" fn bc_free_string(p: *mut c_char) {
 
 /// Cheap liveness/version probe without allocation churn.
 #[no_mangle]
-pub extern "C" fn bc_core_version() -> c_int { 1_10_01 }
+pub extern "C" fn bc_core_version() -> c_int { 1_10_02 }
 
 #[cfg(test)]
 mod tests {

@@ -76,8 +76,15 @@ public sealed class PlaybackService
             StartupLog.Write("SMTC/session wiring ok");
         }
         catch (Exception ex) { StartupLog.Write($"SMTC/session wiring failed {ex.GetType().Name}: {ex.Message}"); }
+        TrackChanged += t => App.Discord.Update(t, 0, t?.DurationSecs ?? 0);
         _posTimer = new System.Timers.Timer(App.State.Settings?.LiteMode == true ? 500 : 250);
-        _posTimer.Elapsed += (_, _) => { AccumulateListen(); PositionChanged?.Invoke(); };
+        _posTimer.Elapsed += (_, _) =>
+        {
+            AccumulateListen();
+            PositionChanged?.Invoke();
+            if (Current is not null && App.State.Settings.DiscordRichPresence)
+                App.Discord.Update(Current, PositionSecs, DurationSecs);
+        };
         _posTimer.Start();
     }
 
@@ -116,9 +123,12 @@ public sealed class PlaybackService
         var r = RustCore.Call<JsonObject>("queue_new", new JsonObject { ["tracks_json"] = arr.ToJsonString() });
         StartupLog.Write($"queue_new stateNull={r?["state"] is null} currentNull={r?["current"] is null}");
         if (r?["state"] is JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
-        // honour startIndex by advancing (bounded, cheap)
-        for (int i = 0; i < startIndex; i++) await NextAsync();
-        await PlayCurrentAsync();
+        // Advance SILENTLY to startIndex (state-only, no playback): previously
+        // this called NextAsync() per step, which actually PLAYED every
+        // intermediate track — the "tracks jump around chaotically" bug.
+        for (int i = 0; i < startIndex; i++) AdvanceSilent(1);
+        var target = tracks[Math.Clamp(startIndex, 0, tracks.Count - 1)];
+        await PlayTrackAsync(target);
     }
 
     private static JsonNode JsonSerializerNode(Track t) => System.Text.Json.JsonSerializer.SerializeToNode(t)!;
@@ -128,6 +138,14 @@ public sealed class PlaybackService
         var cur = CurrentFromState();
         if (cur is null) return;
         await PlayTrackAsync(cur);
+    }
+
+    private int _playGeneration;
+
+    private void AdvanceSilent(int step)
+    {
+        var r = RustCore.Call<JsonObject>("queue_advance", new JsonObject { ["state"] = App.State.QueueState, ["step"] = step });
+        if (r?["state"] is JsonObject st) App.State.QueueState = RustCore.Detach(st)!;
     }
 
     private Track? CurrentFromState()
@@ -342,14 +360,19 @@ public sealed class PlaybackService
         }
         catch (Exception ex)
         {
-            StartupLog.Write($"cache download failed {ex.GetType().Name}: {ex.Message}");
-            App.State.StatusMessage = $"Buffering failed: {ex.Message}";
+            // Log only — the yt-dlp fallback runs next; a scary 403 status here
+            // (chunked attempt) misleads users while a fallback exists.
+            StartupLog.Write($"cache download failed {ex.GetType().Name}: {ex.Message} (trying yt-dlp)");
             return null;
         }
     }
 
     public async Task PlayTrackAsync(Track track)
     {
+        // Generation guard: rapid clicking / SMTC spam must not let stale
+        // resolves (slow downloads) overwrite the newest track.
+        int gen = ++_playGeneration;
+        bool Stale() => gen != _playGeneration;
         RecordListen();
         Current = track;
         StartupLog.Write($"PlayTrack id={track.Id} title={track.Title} source={track.Source} streamUrlLen={track.StreamUrl?.Length ?? 0}");
@@ -366,6 +389,7 @@ public sealed class PlaybackService
             // URLs but plays local WebM/Opus and M4A/AAC files reliably.
             uri = await DownloadYouTubeAudioAsync(track);
             StartupLog.Write($"DownloadYouTubeAudio result={(uri is null ? "null" : "local file")}");
+            if (Stale()) { StartupLog.Write($"PlayTrack gen={gen} stale after download, aborting"); return; }
             if (uri is null)
             {
                 // Some videos (live concerts, age-gated) are LOGIN_REQUIRED for
@@ -425,6 +449,7 @@ public sealed class PlaybackService
         {
             try { props.Thumbnail = Windows.Storage.Streams.RandomAccessStreamReference.CreateFromUri(new Uri(track.ArtworkUrl)); } catch { }
         }
+        if (Stale()) { StartupLog.Write($"PlayTrack gen={gen} stale before Source set, aborting"); return; }
         item.ApplyDisplayProperties(props);
         Player.Source = item;
         try { Player.PlaybackSession.PlaybackRate = 1.0; } catch { }

@@ -98,4 +98,46 @@ public static partial class SessionStore
     }
 
     public static bool HasSession => !string.IsNullOrEmpty(InnertubeService.SharedCookie);
+
+    public static void SaveNamed(string name, string cookieHeader)
+    {
+        Directory.CreateDirectory(App.State.DataDir);
+        var bytes = Encoding.UTF8.GetBytes(cookieHeader);
+        var blob = new DataBlob { CbData = bytes.Length, PbData = Marshal.AllocHGlobal(bytes.Length) };
+        try
+        {
+            Marshal.Copy(bytes, 0, blob.PbData, bytes.Length);
+            if (!CryptProtectData(ref blob, "RustChord-" + name, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, CRYPTPROTECT_UI_FORBIDDEN, out var outBlob))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "DPAPI protect failed");
+            try
+            {
+                var enc = new byte[outBlob.CbData];
+                Marshal.Copy(outBlob.PbData, enc, 0, enc.Length);
+                File.WriteAllBytes(Path.Combine(App.State.DataDir, name + "-session.dat"), enc);
+            }
+            finally { LocalFree(outBlob.PbData); }
+        }
+        finally { Marshal.FreeHGlobal(blob.PbData); }
+    }
+
+    public static bool TryLoadNamed(string name)
+    {
+        try
+        {
+            var path = Path.Combine(App.State.DataDir, name + "-session.dat");
+            if (!File.Exists(path)) return false;
+            var enc = File.ReadAllBytes(path);
+            var blob = new DataBlob { CbData = enc.Length, PbData = Marshal.AllocHGlobal(enc.Length) };
+            try
+            {
+                Marshal.Copy(enc, 0, blob.PbData, enc.Length);
+                if (!CryptUnprotectData(ref blob, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, CRYPTPROTECT_UI_FORBIDDEN, out var outBlob))
+                    return false;
+                try { var b = new byte[outBlob.CbData]; Marshal.Copy(outBlob.PbData, b, 0, b.Length); return Encoding.UTF8.GetString(b).Length > 0; }
+                finally { LocalFree(outBlob.PbData); }
+            }
+            finally { Marshal.FreeHGlobal(blob.PbData); }
+        }
+        catch { return false; }
+    }
 }

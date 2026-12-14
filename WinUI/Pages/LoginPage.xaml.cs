@@ -47,7 +47,22 @@ public sealed partial class LoginPage : Page
                 return;
             }
             SessionStore.Save(header);
+            // Scrape YouTube account avatar + display name for the top-bar account chip.
+            try
+            {
+                var js = "(()=>{const imgs=[...document.querySelectorAll('img')].filter(i=>(i.src||'').includes('ggpht')||(i.src||'').includes('googleusercontent'));const btn=document.querySelector('#avatar,button#image-button,ytmusic-header-renderer');return JSON.stringify({avatar:(imgs[0]&&imgs[0].src)||'',name:(btn&&btn.getAttribute('aria-label'))||''});})()";
+                var raw = await Browser.CoreWebView2.ExecuteScriptAsync(js);
+                var node = System.Text.Json.Nodes.JsonNode.Parse(raw)?.GetValue<string>();
+                var info = System.Text.Json.Nodes.JsonNode.Parse(node ?? "{}")?.AsObject();
+                var avatar = info?["avatar"]?.GetValue<string>() ?? "";
+                var name = info?["name"]?.GetValue<string>() ?? "";
+                if (!string.IsNullOrEmpty(avatar)) App.State.Settings.GoogleAvatarUrl = avatar;
+                if (!string.IsNullOrEmpty(name)) App.State.Settings.GoogleAccountName = name;
+                StartupLog.Write($"YT account scraped avatarLen={avatar.Length} name={name}");
+            }
+            catch (Exception ex) { StartupLog.Write($"YT avatar scrape failed: {ex.Message}"); }
             App.State.Save();
+            App.MainWin?.ApplyAccountLabel();
             App.MainWin?.ShowStatus("YouTube Music: đã đăng nhập ✓");
             StatusText.Text = "✓ Đã lưu phiên (mã hoá DPAPI). Library/Search/Player giờ dùng tài khoản của bạn.";
         }
@@ -62,6 +77,10 @@ public sealed partial class LoginPage : Page
     private async void SignOut_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
         SessionStore.Clear();
+        App.State.Settings.GoogleAvatarUrl = "";
+        App.State.Settings.GoogleAccountName = "";
+        App.State.Save();
+        App.MainWin?.ApplyAccountLabel();
         try
         {
             if (Browser.CoreWebView2 is not null)

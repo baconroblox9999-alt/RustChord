@@ -232,21 +232,81 @@ public sealed class InnertubeService
     // ---- Lyrics providers (1.10.1 order lives in RustCore) ----
     public async Task<List<LyricLine>> LyricsAsync(Track track, CancellationToken ct = default)
     {
-        // 1) LRCLIB (no key, cache-friendly, light on old CPUs)
-        try
+        // 1) LRCLIB (no key, cache-friendly, light on old CPUs).
+        // Try the raw title first, then a cleaned title (live/feat suffixes
+        // stripped) which matches LRCLIB's catalogue far more often.
+        var cleanTitle = track.Title.Split('|')[0].Trim();
+        foreach (var (title, artist) in new[]
         {
-            var url = $"https://lrclib.net/api/get?track_name={Uri.EscapeDataString(track.Title)}&artist_name={Uri.EscapeDataString(track.Artist)}&duration={(int)track.DurationSecs}";
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.UserAgent.ParseAdd("RustChord/1.10.1");
-            using var resp = await Http.SendAsync(req, ct);
-            var json = await resp.Content.ReadAsStringAsync(ct);
-            var node = JsonNode.Parse(json);
-            var synced = node?["syncedLyrics"]?.GetValue<string>();
-            if (!string.IsNullOrEmpty(synced)) return RustCore.ParseLrc(synced);
-            var plain = node?["plainLyrics"]?.GetValue<string>();
-            if (!string.IsNullOrEmpty(plain)) return RustCore.ParseLrc(plain);
+            (track.Title, track.Artist),
+            (cleanTitle, track.Artist.Split(',')[0].Trim()),
+        })
+        {
+            try
+            {
+                var url = $"https://lrclib.net/api/get?track_name={Uri.EscapeDataString(title)}&artist_name={Uri.EscapeDataString(artist)}&duration={(int)track.DurationSecs}";
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.UserAgent.ParseAdd("RustChord/1.10.2");
+                using var resp = await Http.SendAsync(req, ct);
+                if (!resp.IsSuccessStatusCode) continue;
+                var json = await resp.Content.ReadAsStringAsync(ct);
+                var node = JsonNode.Parse(json);
+                var synced = node?["syncedLyrics"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(synced)) return RustCore.ParseLrc(synced);
+                var plain = node?["plainLyrics"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(plain)) return RustCore.ParseLrc(plain);
+            }
+            catch { /* try next query/provider */ }
         }
-        catch { /* try next provider */ }
+        // 1b) LRCLIB search (fuzzy): /api/get misses on live/cover/remix titles;
+        // search by cleaned title picks the studio lyrics instead.
+        static string StripSuffix(string t)
+        {
+            t = t.Split('(')[0].Trim();
+            var dash = t.IndexOf(" - ", StringComparison.Ordinal);
+            if (dash > 0) t = t[..dash].Trim();
+            var words = t.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+            var drop = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "REMIX", "RMX", "LIVE", "OFFICIAL", "AUDIO", "COVER", "VER", "VERSION" };
+            while (words.Count > 1 && (drop.Contains(words[^1]) || words[^1].All(char.IsDigit))) words.RemoveAt(words.Count - 1);
+            return string.Join(" ", words);
+        }
+        static string ArtistFromTitle(string t)
+        {
+            var dash = t.Split('|')[0];
+            var idx = dash.IndexOf(" - ", StringComparison.Ordinal);
+            if (idx < 0) return "";
+            return dash[(idx + 3)..].Split(' ')[0].Trim().Trim(',', '-');
+        }
+        foreach (var (qTitle, qArtist) in new[]
+        {
+            (cleanTitle, track.Artist),
+            (StripSuffix(track.Title), track.Artist.Split(',')[0].Trim()),
+            (StripSuffix(track.Title), ArtistFromTitle(track.Title)),
+            (StripSuffix(cleanTitle), track.Artist.Split(' ')[0].Trim()),
+        })
+        {
+            try
+            {
+                var q = $"track_name={Uri.EscapeDataString(qTitle)}&artist_name={Uri.EscapeDataString(qArtist)}";
+                using var req = new HttpRequestMessage(HttpMethod.Get, $"https://lrclib.net/api/search?{q}");
+                req.Headers.UserAgent.ParseAdd("RustChord/1.10.2");
+                using var resp = await Http.SendAsync(req, ct);
+                if (!resp.IsSuccessStatusCode) continue;
+                var json = await resp.Content.ReadAsStringAsync(ct);
+                var arr = JsonNode.Parse(json)?.AsArray();
+                if (arr is null) continue;
+                foreach (var item in arr)
+                {
+                    var synced = item?["syncedLyrics"]?.GetValue<string>();
+                    if (!string.IsNullOrEmpty(synced))
+                    {
+                        var parsed = RustCore.ParseLrc(synced);
+                        if (parsed.Count >= 3) return parsed;
+                    }
+                }
+            }
+            catch { /* next variant/provider */ }
+        }
         // 2) KuGou (upstream provider)
         try
         {

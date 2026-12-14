@@ -19,6 +19,7 @@ public sealed class AppState
     public JsonObject StatsState { get; set; } = new() { ["events"] = new JsonArray() };
     public JsonObject CacheState { get; set; } = new() { ["budget_bytes"] = 512UL * 1024 * 1024, ["entries"] = new JsonArray(), ["total"] = 0 };
     public JsonObject DownloadState { get; set; } = new() { ["items"] = new JsonArray() };
+    public bool IsFirstRun;
     public Track? CurrentTrack;
     public string? PendingSearchQuery;
     public string LibrarySection = "library"; // library | liked | playlist | local | downloads | cached
@@ -44,6 +45,7 @@ public sealed class AppState
     public void Load()
     {
         Directory.CreateDirectory(DataDir);
+        IsFirstRun = !System.IO.File.Exists(File("settings.json"));
         // Settings: Rust defaults first (single source of truth in RustCore)
         Settings = RustCore.DefaultSettings();
         try

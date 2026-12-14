@@ -78,6 +78,10 @@ public sealed class BcSettings
     [JsonPropertyName("preferred_quality")] public string PreferredQuality { get; set; } = "High";
     [JsonPropertyName("language")] public string Language { get; set; } = "";
     [JsonPropertyName("app_icon")] public string AppIcon { get; set; } = "apk";
+    [JsonPropertyName("eq_preset")] public string EqPreset { get; set; } = "Flat";
+    [JsonPropertyName("eq_gains")] public List<double> EqGains { get; set; } = new() { 0, 0, 0, 0, 0 };
+    [JsonPropertyName("google_avatar_url")] public string GoogleAvatarUrl { get; set; } = "";
+    [JsonPropertyName("google_account_name")] public string GoogleAccountName { get; set; } = "";
     [JsonPropertyName("volume_persist")] public bool VolumePersist { get; set; } = true;
     [JsonPropertyName("prefer_music_only_video")] public bool PreferMusicOnlyVideo { get; set; } = true;
     [JsonPropertyName("hide_output_pill")] public bool HideOutputPill { get; set; }
