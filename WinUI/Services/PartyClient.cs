@@ -77,16 +77,31 @@ public sealed class PartyClientService
         catch (Exception ex) { return (false, $"Create failed: {ex.Message}"); }
     }
 
-    public async Task<(bool ok, string message)> JoinPartyAsync(string code)
+    public async Task<(bool ok, string message)> JoinPartyAsync(string input)
     {
         try
         {
+            input = input.Trim();
             // Invite links from the phone may carry ?server=<url> — honour it.
-            var m = System.Text.RegularExpressions.Regex.Match(code, @"[?&]server=([^&\s]+)");
-            if (m.Success) _serverOverride = Uri.UnescapeDataString(m.Groups[1].Value);
+            var mServer = System.Text.RegularExpressions.Regex.Match(input, @"[?&]server=([^&\s]+)");
+            if (mServer.Success) _serverOverride = Uri.UnescapeDataString(mServer.Groups[1].Value);
+            string code = input;
+            // Web invite URL: https://<server>/invite/CODE57 (phone share links)
+            var mInvite = System.Text.RegularExpressions.Regex.Match(input, @"/invite/([A-Za-z0-9]+)");
+            if (mInvite.Success)
+            {
+                code = mInvite.Groups[1].Value;
+                var origin = System.Text.RegularExpressions.Regex.Match(input, @"^https?://[^/]+");
+                if (origin.Success && string.IsNullOrEmpty(_serverOverride)) _serverOverride = origin.Value;
+            }
+            else
+            {
+                var parsed = RustCore.Call<JsonObject>("party_invite_code", new JsonObject { ["url"] = input })?["code"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(parsed)) code = parsed;
+            }
             code = code.Trim().ToUpperInvariant();
-            var parsed = RustCore.Call<JsonObject>("party_invite_code", new JsonObject { ["url"] = code })?["code"]?.GetValue<string>();
-            if (!string.IsNullOrEmpty(parsed)) code = parsed;
+            var mCode = System.Text.RegularExpressions.Regex.Match(code, @"[A-Z0-9]{4,}");
+            code = mCode.Success ? mCode.Value : code;
             if (code.Length < 4) return (false, "Invalid party code.");
             var json = await PostJson($"/api/parties/{Uri.EscapeDataString(code)}/join", Identity(DisplayName()));
             return await EnterAsync(json, isHost: false);
@@ -111,9 +126,22 @@ public sealed class PartyClientService
                 await Task.Delay(4000);
                 continue;
             }
-            string friendly = text.Contains("<html", StringComparison.OrdinalIgnoreCase)
-                ? $"HTTP {code} (party server unavailable/suspended at {ServerBase()})"
-                : $"HTTP {code}: {text}";
+            string friendly;
+            if (text.Contains("<html", StringComparison.OrdinalIgnoreCase))
+            {
+                friendly = $"HTTP {code} (party server unavailable/suspended at {ServerBase()})";
+            }
+            else
+            {
+                try
+                {
+                    var errNode = JsonNode.Parse(text)?.AsObject();
+                    var msg = errNode?["message"]?.GetValue<string>();
+                    var err = errNode?["error"]?.GetValue<string>();
+                    friendly = !string.IsNullOrWhiteSpace(msg) ? msg : $"HTTP {code}: {err ?? text}";
+                }
+                catch { friendly = $"HTTP {code}: {text}"; }
+            }
             throw new InvalidOperationException(friendly);
         }
         throw new InvalidOperationException("Party server unavailable.");

@@ -220,13 +220,13 @@ public sealed partial class SettingsPage : Page
 
     private async void JoinParty_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
+        // Pass the raw input (code OR full invite link) — PartyClient parses
+        // code + optional ?server= / /invite/ host itself.
         var raw = PartyBox.Text.Trim();
-        var r = RustCore.Call<System.Text.Json.Nodes.JsonObject>("party_invite_code", new System.Text.Json.Nodes.JsonObject { ["url"] = raw });
-        var code = r?["code"]?.GetValue<string>() ?? raw;
-        if (string.IsNullOrEmpty(code) || code.Length < 4) { PartyStatusText.Text = L10n.Get("party_invalid"); return; }
+        if (raw.Length < 4) { PartyStatusText.Text = L10n.Get("party_invalid"); return; }
         PartyStatusText.Text = L10n.Get("party_joining");
-        var (ok, msg) = await App.Party.JoinPartyAsync(code);
-        PartyStatusText.Text = ok ? string.Format(L10n.Get("party_joined_ok"), App.Party.PartyCode ?? code) : msg;
+        var (ok, msg) = await App.Party.JoinPartyAsync(raw);
+        PartyStatusText.Text = ok ? string.Format(L10n.Get("party_joined_ok"), App.Party.PartyCode ?? raw) : msg;
         StatusText.Text = PartyStatusText.Text;
         if (ok && App.Playback.Current is null && App.State.QueueTracks.Count > 0)
             await App.Playback.PlayCurrentAsync();

@@ -208,12 +208,16 @@ pub struct PartyState {
 }
 impl PartyState {
     pub fn parse_invite(url: &str) -> Option<String> {
-        // bitchord://party/ABC123  or https://bitchord.app/party/ABC123?t=...
-        let marker = "party/";
-        let pos = url.find(marker)?;
-        let rest = &url[pos + marker.len()..];
-        let code: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
-        if code.len() >= 4 { Some(code) } else { None }
+        // bitchord://party/ABC123, https://host/party/ABC123?t=...,
+        // or the web share link https://host/invite/ABC123
+        for marker in ["/invite/", "party/"] {
+            if let Some(pos) = url.find(marker) {
+                let rest = &url[pos + marker.len()..];
+                let code: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
+                if code.len() >= 4 { return Some(code); }
+            }
+        }
+        None
     }
     pub fn can_join(&self) -> bool { !self.member_token.trim().is_empty() }
     pub fn add_shared(&mut self, t: Track) { self.shared_upcoming.push(t); }
