@@ -93,12 +93,15 @@ public sealed partial class MainWindow : Window
     {
         try
         {
+            // Default = the APK's own Logo.svg artwork (vector, renders on any
+            // Windows build; older WIC lacks WebP decoding for the .webp).
             var (uriText, isSvg) = (App.State.Settings.AppIcon ?? "apk") switch
             {
                 "mark" => ("ms-appx:///Assets/logo_mark.svg", true),
                 "logo" => ("ms-appx:///Assets/logo.png", false),
                 "apkround" => ("ms-appx:///Assets/icon-apk-round.webp", false),
-                _ => ("ms-appx:///Assets/icon-apk.webp", false),
+                "apkweb" => ("ms-appx:///Assets/icon-apk.webp", false),
+                _ => ("ms-appx:///Assets/icon-apk.svg", true),
             };
             Microsoft.UI.Xaml.Media.ImageSource src = isSvg
                 ? new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource(new Uri(uriText))

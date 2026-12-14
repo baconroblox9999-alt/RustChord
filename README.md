@@ -7,6 +7,7 @@ RustChord is a BitChord (the original app) clone built with Rust — a Windows d
 The original BitChord desktop app (v1.8) shipped as a ~317 MB Compose/JVM bundle that struggles to load on older PCs. RustChord keeps the same Apple Music-style desktop experience and feature set — carried forward from BitChord **v1.10.1** (Android) plus the desktop-only features introduced in **v1.8** — while running comfortably on a Sandy Bridge-era CPU (i5-2320, 8 GB RAM) thanks to a Lite mode that is on by default.
 
 ![RustChord Home](docs/home.png)
+![RustChord Search](docs/search.png)
 
 ## Top Features
 
