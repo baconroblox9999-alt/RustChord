@@ -1,9 +1,0 @@
-{
-  "comment": "CPU models that should default to Lite Mode. Matched case-insensitively against the processor name from the registry. Keep in sync with the built-in fallback list in CpuScanService.",
-  "weak_patterns": [
-    "i3-2", "i5-2", "i7-2", "i3-3", "i5-3", "i7-3", "i3-4", "i5-4",
-    "Pentium", "Celeron", "Atom", "FX-", "A4-", "A6-", "A8-", "A10-",
-    "Core 2", "Xeon E3-12", "2140", "2320"
-  ],
-  "benchmark_threshold_ops_per_second": 25000000
-}
