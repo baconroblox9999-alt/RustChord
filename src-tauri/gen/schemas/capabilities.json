@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"RustChord default capabilities","local":true,"windows":["main","yt-login","discord-login","spotify-login"],"permissions":["core:default","core:window:default","core:webview:default","core:event:default"]}}

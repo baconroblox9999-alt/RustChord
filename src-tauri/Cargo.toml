@@ -1,0 +1,34 @@
+[package]
+name = "rustchord-tauri"
+version = "1.11.0"
+description = "RustChord — BitChord (original app by kushagrasinghx) clone built with Rust: Tauri shell, Rust backend."
+authors = ["J4ked3v"]
+edition = "2021"
+
+[lib]
+name = "rustchord_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+sha1 = "0.10"
+base64 = "0.22"
+tokio = { version = "1", features = ["time", "sync", "macros"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+hmac = "0.12"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_Media_Audio", "Win32_Media_Multimedia", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_System_Registry"] }
+symphonia = { version = "0.5", features = ["all"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
