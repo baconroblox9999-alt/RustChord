@@ -1,5 +1,7 @@
 # RustChord
 
+![BitChord banner — original artwork by kushagrasinghx](docs/shots/banner.png)
+
 **RustChord is a BitChord clone built with Rust** — a Tauri (WebView2) shell
 with a full Rust backend for Windows. The original app is
 [BitChord](https://github.com/kushagrasinghx/BitChord) by
