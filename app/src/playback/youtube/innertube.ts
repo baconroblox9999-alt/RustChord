@@ -154,9 +154,6 @@ function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {
 async function signedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request = input instanceof Request ? input : null;
   const url = new URL(request ? request.url : input.toString());
-  // Tauri build: direct fetch from the tauri.localhost origin is CORS-blocked
-  // for every youtube host (player script, sw.js_data, youtubei), so route
-  // them all through the bridge; only Innertube calls carry the session.
   if (!YOUTUBE_HOSTS.has(url.hostname)) return simpleRequestFetch(input, init);
 
   const bridge = getBridge();

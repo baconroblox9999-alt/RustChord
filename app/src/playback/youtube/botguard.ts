@@ -93,12 +93,8 @@ class BotguardService {
       body: JSON.stringify([REQUEST_KEY, botguardResponse]),
     });
     if (integrityResponse.status !== 200) throw new Error(`GenerateIT answered ${integrityResponse.status}`);
-    const parsed = JSON.parse(integrityResponse.body) as unknown[];
-    const ttlSeconds = parsed.find((v) => typeof v === 'number') as number | undefined;
-    const integrityToken = parsed[0] as string | undefined;
-    if (!integrityToken) {
-      throw new Error(`No integrity token (interpreter ${challenge.interpreterHash})`);
-    }
+    const [integrityToken, ttlSeconds] = JSON.parse(integrityResponse.body) as [string?, number?];
+    if (!integrityToken) throw new Error(`No integrity token (interpreter ${challenge.interpreterHash})`);
 
     this.minter = await WebPoMinter.create({ integrityToken }, webPoSignalOutput);
     this.expiresAt = Date.now() + (typeof ttlSeconds === 'number' ? ttlSeconds * 1000 : DEFAULT_TTL_MS);
