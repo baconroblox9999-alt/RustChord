@@ -9,7 +9,7 @@ import { useExtension, type ExtensionStatus } from '@/extension/useExtension';
 import { downloadUrl, useExtensionUpdate, usePublishedExtension, type PublishedExtension } from '@/extension/useExtensionUpdate';
 import { useYtAuth, type YtAuthStatus } from '@/extension/useYtAuth';
 import { PrefetchLink } from '@/components/PrefetchLink';
-import { DiscordIntegration, SpotifyIntegration } from './IntegrationSettings';
+import { SpotifyIntegration } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
 type Browser = 'chrome' | 'firefox';
@@ -230,8 +230,6 @@ export default function ExtensionPage() {
               <span className={settingsUi.integrationName}>{integration.name}</span>
               {status.state === 'present' && integration.capability === 'spotify' ? (
                 <SpotifyIntegration />
-              ) : status.state === 'present' && integration.capability === 'discord' ? (
-                <DiscordIntegration />
               ) : (
                 <span className={settingsUi.value}>{integrationStatus(status, integration, auth)}</span>
               )}

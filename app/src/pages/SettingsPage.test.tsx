@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 describe('SettingsPage colophon', () => {
-  it('renders BitChord Desktop footer links without version and hides them during search', () => {
+  it('renders RustChord Desktop footer links without version and hides them during search', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     act(() => {
       root.render(
@@ -63,8 +63,8 @@ describe('SettingsPage colophon', () => {
 
     const footer = host.querySelector('footer');
     expect(footer).not.toBeNull();
-    expect(footer!.textContent).toContain('BitChord Desktop');
-    expect(footer!.textContent).not.toMatch(/BitChord Desktop\s+v?\d/);
+    expect(footer!.textContent).toContain('RustChord Desktop');
+    expect(footer!.textContent).not.toMatch(/RustChord Desktop\s+v?\d/);
     expect(footer!.textContent).toContain('GitHub');
     expect(footer!.textContent).toContain('Developer');
     expect(footer!.textContent).toContain('Discord');

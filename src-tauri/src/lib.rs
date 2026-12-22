@@ -574,6 +574,9 @@ fn build_request(
             if !has_header("origin") {
                 builder = builder.header("Origin", origin);
             }
+            if !has_header("x-origin") {
+                builder = builder.header("X-Origin", origin);
+            }
             if !has_header("referer") {
                 builder = builder.header("Referer", format!("{origin}/"));
             }
@@ -582,7 +585,15 @@ fn build_request(
     if inject_yt_cookie {
         if let Some(cookie) = load_session(app, "session.dat") {
             builder = builder.header("Cookie", &cookie);
-            builder = builder.header("X-Goog-AuthUser", "0");
+            let (auth_user, page_id) = yt_identity(app);
+            if !has_header("x-goog-authuser") {
+                builder = builder.header("X-Goog-AuthUser", &auth_user);
+            }
+            if let Some(pid) = &page_id {
+                if !has_header("x-goog-pageid") {
+                    builder = builder.header("X-Goog-PageId", pid);
+                }
+            }
             if let Some(sapisid) = cookie_value(&cookie, "SAPISID") {
                 builder = builder.header(
                     "Authorization",
@@ -744,6 +755,43 @@ fn bridge_stream_abort(stream_id: String) {
     }
 }
 
+fn yt_identity(app: &AppHandle) -> (String, Option<String>) {
+    let cfg = read_json_file(&store_path(app, "config.json"));
+    let active_id = cfg
+        .get("yt_active_channel_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if let Some(accounts) = cfg.get("yt_accounts").and_then(|v| v.as_array()) {
+        for acc in accounts {
+            if let Some(channels) = acc.get("channels").and_then(|v| v.as_array()) {
+                for ch in channels {
+                    if ch.get("id").and_then(|v| v.as_str()) == Some(active_id.as_str()) {
+                        let au = ch
+                            .get("authUser")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("0")
+                            .to_string();
+                        let pid = ch
+                            .get("pageId")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .map(|s| s.to_string());
+                        return (au, pid);
+                    }
+                }
+            }
+            // fall back to this account's authUser when no channel matches yet
+            if active_id.is_empty() {
+                if let Some(au) = acc.get("authUser").and_then(|v| v.as_str()) {
+                    return (au.to_string(), None);
+                }
+            }
+        }
+    }
+    ("0".to_string(), None)
+}
+
 fn yt_auth_state(app: &AppHandle) -> Value {
     let cookie = load_session(app, "session.dat");
     let signed = cookie.as_deref().map(|c| !c.is_empty()).unwrap_or(false);
@@ -752,36 +800,112 @@ fn yt_auth_state(app: &AppHandle) -> Value {
         .get("yt_connected")
         .and_then(|v| v.as_bool())
         .unwrap_or(signed);
-    let name = {
-        let n = cfg
+
+    // Stored real accounts/channels (from account_menu + accounts_list).
+    let stored: Vec<Value> = cfg
+        .get("yt_accounts")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let active_id = cfg
+        .get("yt_active_channel_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let mut accounts_json: Vec<Value> = Vec::new();
+    let mut active_channel: Option<Value> = None;
+    for acc in &stored {
+        let channels: Vec<Value> = acc
+            .get("channels")
+            .and_then(|v| v.as_array())
+            .map(|chs| {
+                chs.iter()
+                    .map(|c| {
+                        json!({
+                            "id": c.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+                            "name": c.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                            "handle": c.get("handle").cloned().unwrap_or(Value::Null),
+                            "avatarUrl": c.get("avatarUrl").cloned().unwrap_or(Value::Null),
+                            "brand": c.get("brand").and_then(|v| v.as_bool()).unwrap_or(false),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if active_channel.is_none() {
+            for c in &channels {
+                let is_active = c.get("id").and_then(|v| v.as_str()) == Some(active_id.as_str());
+                let selected = acc
+                    .get("channels")
+                    .and_then(|v| v.as_array())
+                    .and_then(|chs| {
+                        chs.iter()
+                            .find(|sc| sc.get("id").and_then(|v| v.as_str()) == c.get("id").and_then(|v| v.as_str()))
+                    })
+                    .and_then(|sc| sc.get("selectedOnWeb").and_then(|v| v.as_bool()))
+                    .unwrap_or(false);
+                if is_active || selected {
+                    active_channel = Some(c.clone());
+                    break;
+                }
+            }
+            if active_channel.is_none() {
+                if let Some(first) = channels.first() {
+                    // only default to first channel when nothing selected yet
+                    if active_id.is_empty() {
+                        active_channel = Some(first.clone());
+                    }
+                }
+            }
+        }
+        accounts_json.push(json!({
+            "authUser": acc.get("authUser").and_then(|v| v.as_str()).unwrap_or("0"),
+            "name": acc.get("name").and_then(|v| v.as_str()).unwrap_or("YouTube Music"),
+            "email": acc.get("email").and_then(|v| v.as_str()).unwrap_or(""),
+            "avatarUrl": acc.get("avatarUrl").cloned().unwrap_or(Value::Null),
+            "channels": channels,
+        }));
+    }
+
+    if accounts_json.is_empty() {
+        // Fallback fabrication (no stored account reading succeeded yet).
+        let name = cfg
             .get("google_account_name")
             .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let n2 = read_json_file(&store_path(app, "desktop-settings.json"));
-        let _ = n2;
-        if n.is_empty() { "YouTube Music".to_string() } else { n.to_string() }
-    };
-    let avatar = cfg
-        .get("google_avatar_url")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| Value::String(s.to_string()))
-        .unwrap_or(Value::Null);
-    let channel = json!({
-        "id": "me", "name": name, "handle": "", "avatarUrl": avatar.clone(), "brand": false,
-    });
-    let account = json!({
-        "authUser": "0", "name": name, "email": "", "avatarUrl": avatar, "channels": [channel.clone()],
-    });
+            .filter(|s| !s.is_empty())
+            .unwrap_or("YouTube Music")
+            .to_string();
+        let email = cfg
+            .get("google_account_email")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let avatar = cfg
+            .get("google_avatar_url")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| Value::String(s.to_string()))
+            .unwrap_or(Value::Null);
+        let channel = json!({
+            "id": "me", "name": name.clone(), "handle": "", "avatarUrl": avatar.clone(), "brand": false,
+        });
+        accounts_json = vec![json!({
+            "authUser": "0", "name": name, "email": email, "avatarUrl": avatar, "channels": [channel.clone()],
+        })];
+        active_channel = Some(channel);
+    }
+
     json!({
         "browserSignedIn": signed,
         "connected": connected,
         "signedIn": signed && connected,
-        "accounts": if signed { vec![account.clone()] } else { vec![] },
-        "active": if signed && connected { channel.clone() } else { Value::Null },
+        "accounts": if signed { accounts_json } else { vec![] },
+        "active": if signed && connected { active_channel.unwrap_or(Value::Null) } else { Value::Null },
         "problem": Value::Null,
     })
 }
+
 
 async fn spotify_auth_state(app: &AppHandle, refresh: bool) -> Value {
     rich::spotify_auth_state(app, refresh).await
@@ -821,7 +945,7 @@ async fn bridge_call(app: AppHandle, request: Value) -> Value {
     let result: Result<Value, (String, String)> = async {
         match method.as_str() {
             "ping" => Ok(json!({
-                "version": "1.11.0", "protocol": 1, "browser": "chromium",
+                "version": "1.11.1", "protocol": 1, "browser": "chromium",
                 "capabilities": ["yt", "yt.auth", "yt.stats", "addon", "lyrics", "spotify", "discord"],
             })),
             "yt.fetch" => {
@@ -829,7 +953,17 @@ async fn bridge_call(app: AppHandle, request: Value) -> Value {
                 do_http(&app, &params, auth).await.map_err(|e| ("network".into(), e))
             }
             "yt.authState" => Ok(yt_auth_state(&app)),
-            "yt.selectChannel" => Ok(yt_auth_state(&app)),
+            "yt.selectChannel" => {
+                if let Some(cid) = params.get("channelId").and_then(|v| v.as_str()) {
+                    let path = store_path(&app, "config.json");
+                    let mut cfg = read_json_file(&path);
+                    if let Some(o) = cfg.as_object_mut() {
+                        o.insert("yt_active_channel_id".into(), Value::String(cid.to_string()));
+                    }
+                    write_json_file(&path, &cfg);
+                }
+                Ok(yt_auth_state(&app))
+            }
             "yt.setConnected" => {
                 let on = params.get("connected").and_then(|v| v.as_bool()).unwrap_or(false);
                 let path = store_path(&app, "config.json");
@@ -999,12 +1133,226 @@ pub(crate) fn open_login_window(app: AppHandle, label: &str, url: &str, title: &
         Ok(u) => u,
         Err(e) => return Err(e.to_string()),
     };
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
+    let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
         .title(title)
-        .inner_size(520.0, 760.0)
-        .build()
-        .map_err(|e| e.to_string())?;
+        .inner_size(520.0, 760.0);
+    if label == "discord-login" {
+        // Discord's web client keeps the account token in localStorage, not
+        // a cookie. Mirror it into a cookie on discord.com so the Rust poll
+        // (which reads the webview cookie store) can harvest it.
+        builder = builder.initialization_script(
+            "(()=>{const send=()=>{try{let t=localStorage.getItem('token');if(t){if(t.startsWith('\"')){try{t=JSON.parse(t);}catch(e){t=t.slice(1,-1);}}document.cookie='__rustchord_token='+encodeURIComponent(t)+'; path=/; max-age=600';}}catch(e){}};send();setInterval(send,2000);})();",
+        );
+    }
+    builder.build().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+async fn fetch_yt_account_info(app: &AppHandle) {
+    fn renderers<'a>(root: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
+        match root {
+            Value::Array(a) => {
+                for item in a {
+                    renderers(item, key, out);
+                }
+            }
+            Value::Object(m) => {
+                for (k, v) in m {
+                    if k == key && v.is_object() {
+                        out.push(v);
+                    } else {
+                        renderers(v, key, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn find_string<'a>(root: &'a Value, key: &str) -> Option<String> {
+        match root {
+            Value::Array(a) => {
+                for item in a {
+                    if let Some(f) = find_string(item, key) {
+                        return Some(f);
+                    }
+                }
+                None
+            }
+            Value::Object(m) => {
+                for (k, v) in m {
+                    if k == key {
+                        if let Some(s) = v.as_str() {
+                            if !s.is_empty() {
+                                return Some(s.to_string());
+                            }
+                        }
+                    }
+                    if let Some(f) = find_string(v, key) {
+                        return Some(f);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+    fn text_of(v: Option<&Value>) -> String {
+        let Some(v) = v else { return String::new() };
+        if let Some(runs) = v.get("runs").and_then(|r| r.as_array()) {
+            return runs
+                .iter()
+                .filter_map(|r| r.get("text").and_then(|t| t.as_str()))
+                .collect();
+        }
+        v.get("simpleText")
+            .and_then(|t| t.as_str())
+            .unwrap_or("")
+            .to_string()
+    }
+    fn photo_of(item: &Value) -> Option<String> {
+        item.get("accountPhoto")
+            .and_then(|p| p.get("thumbnails"))
+            .and_then(|t| t.as_array())
+            .and_then(|a| a.last())
+            .and_then(|t| t.get("url"))
+            .and_then(|u| u.as_str())
+            .map(|s| s.to_string())
+    }
+
+    async fn music_api(app: &AppHandle, endpoint: &str, auth_user: &str) -> Option<Value> {
+        let mut headers = serde_json::Map::new();
+        headers.insert("Content-Type".into(), Value::String("application/json".into()));
+        headers.insert("X-Goog-AuthUser".into(), Value::String(auth_user.to_string()));
+        headers.insert("X-Youtube-Client-Name".into(), Value::String("67".into()));
+        headers.insert(
+            "X-Youtube-Client-Version".into(),
+            Value::String("1.20251006.03.00".into()),
+        );
+        let params = json!({
+            "url": format!("https://music.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"),
+            "method": "POST",
+            "headers": Value::Object(headers),
+            "body": "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20251006.03.00\",\"hl\":\"en\",\"gl\":\"US\"},\"user\":{}}}",
+        });
+        let resp = do_http(app, &params, true).await.ok()?;
+        let body_text = resp.get("body").and_then(|b| b.as_str())?;
+        serde_json::from_str(body_text).ok()
+    }
+
+    let mut accounts: Vec<Value> = Vec::new();
+    for auth_user in ["0", "1", "2", "3", "4"] {
+        let Some(menu) = music_api(app, "account/account_menu", auth_user).await else {
+            continue;
+        };
+        let mut headers_found: Vec<&Value> = Vec::new();
+        renderers(&menu, "activeAccountHeaderRenderer", &mut headers_found);
+        let Some(header) = headers_found.first() else {
+            continue;
+        };
+        let name = {
+            let n = text_of(header.get("accountName"));
+            if n.is_empty() { "YouTube Music".to_string() } else { n }
+        };
+        let email = text_of(header.get("email"));
+        let handle = text_of(header.get("channelHandle"));
+        let avatar_url = photo_of(header);
+
+        // channels (best effort)
+        let mut channels: Vec<Value> = Vec::new();
+        if let Some(list_root) = music_api(app, "account/accounts_list", auth_user).await {
+            let mut items: Vec<&Value> = Vec::new();
+            renderers(&list_root, "accountItem", &mut items);
+            for item in items {
+                let ch_name = text_of(item.get("accountName"));
+                if ch_name.is_empty() {
+                    continue;
+                }
+                let page_id = find_string(item, "pageId");
+                let ch_handle = {
+                    let h = text_of(item.get("channelHandle"));
+                    if h.is_empty() {
+                        text_of(item.get("accountByline"))
+                    } else {
+                        h
+                    }
+                };
+                let id = format!("{auth_user}:{}", page_id.as_deref().unwrap_or("own"));
+                if channels.iter().any(|c| c.get("id").and_then(|v| v.as_str()) == Some(id.as_str())) {
+                    continue;
+                }
+                channels.push(json!({
+                    "id": id,
+                    "name": ch_name,
+                    "handle": if ch_handle.is_empty() { Value::Null } else { Value::String(ch_handle) },
+                    "avatarUrl": photo_of(item),
+                    "brand": page_id.is_some(),
+                    "authUser": auth_user,
+                    "pageId": page_id,
+                    "selectedOnWeb": item.get("isSelected").and_then(|v| v.as_bool()).unwrap_or(false),
+                }));
+            }
+        }
+        if channels.is_empty() {
+            channels.push(json!({
+                "id": format!("{auth_user}:own"),
+                "name": name.clone(),
+                "handle": if handle.is_empty() { Value::Null } else { Value::String(handle.clone()) },
+                "avatarUrl": avatar_url.clone(),
+                "brand": false,
+                "authUser": auth_user,
+                "pageId": Value::Null,
+                "selectedOnWeb": true,
+            }));
+        }
+        accounts.push(json!({
+            "authUser": auth_user,
+            "name": name,
+            "email": email,
+            "avatarUrl": avatar_url,
+            "channels": channels,
+        }));
+    }
+
+    if accounts.is_empty() {
+        return;
+    }
+    let path = store_path(app, "config.json");
+    let mut cfg = read_json_file(&path);
+    // keep an existing selection when it still exists
+    let prev_active = cfg
+        .get("yt_active_channel_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let exists = accounts.iter().any(|a| {
+        a.get("channels")
+            .and_then(|c| c.as_array())
+            .map(|chs| chs.iter().any(|c| c.get("id").and_then(|v| v.as_str()) == Some(prev_active.as_str())))
+            .unwrap_or(false)
+    });
+    let active_id = if exists {
+        prev_active
+    } else {
+        accounts
+            .iter()
+            .filter_map(|a| a.get("channels").and_then(|c| c.as_array()))
+            .flatten()
+            .find(|c| c.get("selectedOnWeb").and_then(|v| v.as_bool()).unwrap_or(false))
+            .or_else(|| {
+                accounts
+                    .first()
+                    .and_then(|a| a.get("channels").and_then(|c| c.as_array()))
+                    .and_then(|chs| chs.first())
+            })
+            .and_then(|c| c.get("id").and_then(|v| v.as_str()))
+            .unwrap_or("0:own")
+            .to_string()
+    };
+    if let Some(o) = cfg.as_object_mut() {
+        o.insert("yt_accounts".into(), Value::Array(accounts));
+        o.insert("yt_active_channel_id".into(), Value::String(active_id));
+    }
+    write_json_file(&path, &cfg);
 }
 
 #[tauri::command]
@@ -1019,12 +1367,43 @@ async fn yt_signin_window(app: AppHandle) -> bool {
         // All cookies in the webview: SAPISID lives on google.com, which a
         // per-URL query for music.youtube.com would miss.
         if let Ok(cookies) = wv.cookies() {
-            let header = headers_to_cookie_header(&cookies);
+            // Prefer the exact cookie set a request to music.youtube.com
+            // would carry (like the extension's cookies.get at MUSIC_ORIGIN):
+            // SAPISID exists per-domain, and signing with a google.com
+            // SAPISID for a youtube.com origin is rejected with 401.
+            let yt_url: tauri::Url = "https://music.youtube.com".parse().unwrap();
+            let music_header = wv
+                .cookies_for_url(yt_url)
+                .map(|c| headers_to_cookie_header(&c))
+                .unwrap_or_default();
+            let header = if cookie_value(&music_header, "SAPISID").is_some()
+                || cookie_value(&music_header, "__Secure-1PSID").is_some()
+                || cookie_value(&music_header, "__Secure-3PSID").is_some()
+            {
+                music_header
+            } else {
+                // Fallback: Google/YouTube domains from the whole store,
+                // deduped by name.
+                let mut seen = std::collections::HashSet::new();
+                let filtered: Vec<tauri::webview::Cookie> = cookies
+                    .into_iter()
+                    .filter(|c| {
+                        let d = c.domain().unwrap_or("");
+                        (d.contains("google.com")
+                            || d.contains("youtube.com")
+                            || d.contains("googleusercontent.com")
+                            || d.contains("gstatic.com"))
+                            && seen.insert(c.name().to_string())
+                    })
+                    .collect();
+                headers_to_cookie_header(&filtered)
+            };
             if cookie_value(&header, "SAPISID").is_some()
                 || cookie_value(&header, "__Secure-1PSID").is_some()
                 || cookie_value(&header, "__Secure-3PSID").is_some()
             {
                 save_session(&app, "session.dat", &header);
+                fetch_yt_account_info(&app).await;
                 let _ = app.emit(
                     "bridge-event",
                     json!({ "event": "yt.authState", "data": yt_auth_state(&app) }),
@@ -1039,18 +1418,24 @@ async fn yt_signin_window(app: AppHandle) -> bool {
     false
 }
 
+
 #[tauri::command]
 async fn discord_signin_window(app: AppHandle) -> bool {
     if open_login_window(app.clone(), "discord-login", "https://discord.com/login", "Sign in to Discord").is_err() {
         return false;
     }
-    for _ in 0..80 {
+    // Poll for up to 30 minutes (manual login + 2FA can take a while);
+    // the loop exits as soon as the login window is closed.
+    for _iter in 0..600 {
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         let Some(win) = app.get_webview_window("discord-login") else { break };
         let wv: &tauri::Webview = win.as_ref();
-        if let Ok(cookies) = wv.cookies() {
+        match wv.cookies() {
+            Ok(cookies) => {
             let header = headers_to_cookie_header(&cookies);
-            if cookie_value(&header, "token").is_some() {
+            if cookie_value(&header, "token").is_some()
+                || cookie_value(&header, "__rustchord_token").is_some()
+            {
                 save_session(&app, "discord-session.dat", &header);
                 rich::discord_after_signin(&app).await;
                 let _ = app.emit(
@@ -1062,6 +1447,9 @@ async fn discord_signin_window(app: AppHandle) -> bool {
                 }
                 return true;
             }
+            }
+            Err(e) => {
+            }
         }
     }
     false
@@ -1070,6 +1458,16 @@ async fn discord_signin_window(app: AppHandle) -> bool {
 #[tauri::command]
 async fn spotify_signin_window(app: AppHandle) -> bool {
     rich::spotify_signin_window(app).await
+}
+
+#[tauri::command]
+fn discord_token_get(app: AppHandle) -> Option<String> {
+    rich::discord_token_get(&app)
+}
+
+#[tauri::command]
+fn discord_gateway_status(app: AppHandle, status: String, problem: Option<String>) {
+    rich::discord_gateway_status(&app, status, problem);
 }
 
 #[tauri::command]
@@ -1670,6 +2068,8 @@ pub fn run() {
             bridge_stream_abort,
             yt_signin_window,
             discord_signin_window,
+            discord_token_get,
+            discord_gateway_status,
             spotify_signin_window,
             tray_update,
             exclusive_supported,

@@ -1,17 +1,16 @@
-import { SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
+import { SiSpotify, SiYoutubemusic } from 'react-icons/si';
 import { MdOutlineExtension } from 'react-icons/md';
 import { History, Sparkles } from 'lucide-react';
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { PrefetchLink } from '@/components/PrefetchLink';
-import { useDiscord } from '@/extension/useDiscord';
 import { useExtension } from '@/extension/useExtension';
 import { useYtAuth } from '@/extension/useYtAuth';
 import { useHistorySettings } from '@/playback/historyReporting';
 import { useYoutubePremium } from '@/playback/youtube/premium';
 import { useSignedIn } from '@/data/music/queries';
 import { Glyph, LinkRow } from './SettingsPage';
-import { CanvasToggle, DiscordIntegration, SpotifyIntegration, Toggle } from './IntegrationSettings';
+import { CanvasToggle, SpotifyIntegration, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
 function youtubeText(auth: ReturnType<typeof useYtAuth>): string {
@@ -27,22 +26,12 @@ function youtubeText(auth: ReturnType<typeof useYtAuth>): string {
 export default function AccountSettingsPage() {
   const extension = useExtension();
   const yt = useYtAuth();
-  const discord = useDiscord();
   const shareHistory = useHistorySettings((s) => s.share);
   const setShareHistory = useHistorySettings((s) => s.setShare);
   const present = extension.state === 'present';
   const signedIn = useSignedIn();
   const premiumAudio = useYoutubePremium((s) => s.enabled);
   const setPremiumAudio = useYoutubePremium((s) => s.setEnabled);
-  const discordText =
-    discord.state === 'ready' && discord.discord.connected
-      ? discord.discord.enabled
-        ? 'On'
-        : 'Off'
-      : discord.state === 'ready' && discord.discord.available
-        ? 'Not connected'
-        : null;
-
   return (
     <div className={settingsUi.centered}>
       <PageHeader title="Account & Integrations" back fallback="/settings" />
@@ -58,9 +47,6 @@ export default function AccountSettingsPage() {
             <span className={settingsUi.integrationName}>Spotify</span>
             {present ? <SpotifyIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
           </div>
-          {present && discord.state === 'ready' && discord.discord.available && (
-            <LinkRow to="/settings/discord" icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Discord" value={discordText} />
-          )}
           {!config.desktop && (
             <LinkRow
               to="/extension"

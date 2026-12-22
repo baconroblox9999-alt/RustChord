@@ -61,7 +61,7 @@ const DESKTOP_DETAIL = desktop?.platform === 'darwin' ? 'Menu bar' : 'System tra
 const DEVELOPER_HREF = 'https://github.com/kushagrasinghx';
 const DESKTOP_DEVELOPER_HREF = 'https://github.com/TeamBitChord/BitChord-PC/graphs/contributors';
 const COLOPHON_LINKS = [
-  { label: 'GitHub', href: 'https://github.com/TeamBitChord/BitChord-PC' },
+  { label: 'GitHub', href: 'https://github.com/baconroblox9999-alt/RustChord' },
   { label: 'Developer', href: desktop || config.desktop ? DESKTOP_DEVELOPER_HREF : DEVELOPER_HREF },
   { label: 'Discord', href: 'https://discord.gg/pDdKfrdHY6' },
   { label: 'Website', href: 'https://bitchord.kushagrasingh.in/' },
@@ -162,7 +162,7 @@ export default function SettingsPage() {
         {!q && (
           <footer className="mt-6 mb-2 text-center type-caption-1 leading-[18px] text-secondary">
             <p className="flex flex-wrap items-center justify-center gap-x-2">
-              <span>BitChord Desktop</span>
+              <span>RustChord Desktop</span>
               {COLOPHON_LINKS.map((link) => (
                 <a
                   key={link.label}

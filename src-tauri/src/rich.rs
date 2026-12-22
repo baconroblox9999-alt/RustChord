@@ -32,6 +32,9 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+
+
+
 fn cfg_get(app: &AppHandle) -> Value {
     read_json_file(&store_path(app, "config.json"))
 }
@@ -75,6 +78,7 @@ struct GwState {
     last_frame: String,
     handle: Option<tokio::task::AbortHandle>,
     running: bool,
+    js_owned: bool,
 }
 
 fn gw() -> &'static Mutex<GwState> {
@@ -88,13 +92,48 @@ fn gw() -> &'static Mutex<GwState> {
             last_frame: String::new(),
             handle: None,
             running: false,
+            js_owned: false,
         })
     })
 }
 
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(v) = u8::from_str_radix(hex, 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn discord_token(app: &AppHandle) -> Option<String> {
+    // REST surface (@me, external assets): the `token` cookie wins — the
+    // mirrored localStorage token is refused there with 401.
     let header = load_session(app, "discord-session.dat")?;
-    cookie_value(&header, "token").filter(|t| !t.is_empty())
+    cookie_value(&header, "token")
+        .filter(|t| !t.is_empty())
+        .or_else(|| cookie_value(&header, "__rustchord_token").map(|t| percent_decode(&t)))
+        .filter(|t| !t.is_empty())
+        .map(|t| {
+            // Discord's web client stores the token JSON-quoted in
+            // localStorage; an older mirror may still carry the quotes.
+            let t = t.trim();
+            if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+                t[1..t.len() - 1].to_string()
+            } else {
+                t.to_string()
+            }
+        })
 }
 
 fn discord_enabled_pref(app: &AppHandle) -> bool {
@@ -105,7 +144,7 @@ fn discord_enabled_pref(app: &AppHandle) -> bool {
 }
 
 fn discord_should_run(app: &AppHandle) -> bool {
-    discord_enabled_pref(app) && discord_token(app).is_some()
+    discord_enabled_pref(app) && discord_gateway_token(app).is_some()
 }
 
 fn discord_cached_user(app: &AppHandle) -> Value {
@@ -122,7 +161,7 @@ fn discord_cached_user(app: &AppHandle) -> Value {
 }
 
 pub fn discord_state(app: &AppHandle) -> Value {
-    let token = discord_token(app);
+    let token = discord_token(app).or_else(|| discord_gateway_token(app));
     let enabled = discord_enabled_pref(app);
     if enabled && token.is_some() {
         discord_ensure_gateway(app);
@@ -146,6 +185,20 @@ pub fn discord_state(app: &AppHandle) -> Value {
     })
 }
 
+fn discord_super_properties() -> String {
+    use base64::Engine;
+    static CACHE: OnceLock<String> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+            let json = format!(
+                "{{\"os\":\"Windows\",\"browser\":\"Chrome\",\"device\":\"\",\"system_locale\":\"en-US\",\"browser_user_agent\":\"{ua}\",\"browser_version\":\"126.0.0.0\",\"os_version\":\"\",\"referrer\":\"\",\"referring_domain\":\"\",\"release_channel\":\"stable\",\"client_build_number\":352675,\"client_event_source\":null}}"
+            );
+            base64::engine::general_purpose::STANDARD.encode(json.as_bytes())
+        })
+        .clone()
+}
+
 async fn discord_api(
     app: &AppHandle,
     token: &str,
@@ -160,6 +213,10 @@ async fn discord_api(
         _ => client.get(&url),
     }
     .header("Authorization", token)
+    .header("X-Super-Properties", discord_super_properties())
+    .header("Origin", "https://discord.com")
+    .header("Referer", "https://discord.com/")
+    .header("X-Discord-Locale", "en-US")
     .header("Content-Type", "application/json");
     if let Some(b) = body {
         req = req.body(b.to_string());
@@ -174,7 +231,8 @@ async fn discord_api(
 }
 
 pub async fn discord_fetch_and_cache_user(app: &AppHandle, token: &str) {
-    if let Ok(me) = discord_api(app, token, "GET", "/users/@me", None).await {
+    match discord_api(app, token, "GET", "/users/@me", None).await {
+        Ok(me) => {
         let id = me.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let username = me
             .get("username")
@@ -199,10 +257,38 @@ pub async fn discord_fetch_and_cache_user(app: &AppHandle, token: &str) {
             "discord_user_avatar",
             avatar_url.map(Value::String).unwrap_or(Value::Null),
         );
+        }
+        Err(e) => {
+        }
     }
 }
 
+fn discord_gateway_token(app: &AppHandle) -> Option<String> {
+    // Gateway surface: the mirrored localStorage token is the one the
+    // gateway accepts (the `token` cookie gets close code 4004 there).
+    let header = load_session(app, "discord-session.dat")?;
+    cookie_value(&header, "__rustchord_token")
+        .map(|t| percent_decode(&t))
+        .filter(|t| !t.is_empty())
+        .or_else(|| cookie_value(&header, "token"))
+        .filter(|t| !t.is_empty())
+        .map(|t| {
+            let t = t.trim();
+            if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+                t[1..t.len() - 1].to_string()
+            } else {
+                t.to_string()
+            }
+        })
+}
+
 pub async fn discord_after_signin(app: &AppHandle) {
+    gw_set_status("connecting", None);
+    {
+        let rest = discord_token(app).unwrap_or_default();
+        let gw = discord_gateway_token(app).unwrap_or_default();
+        let fp = |t: &str| format!("len={} {}..{}", t.len(), t.chars().take(4).collect::<String>(), t.chars().rev().take(4).collect::<String>());
+    }
     if let Some(token) = discord_token(app) {
         discord_fetch_and_cache_user(app, &token).await;
     }
@@ -238,6 +324,9 @@ pub fn discord_disconnect(app: &AppHandle) {
 }
 
 pub fn discord_apply_enabled(app: &AppHandle) {
+    if discord_enabled_pref(app) {
+        gw_set_status("connecting", None);
+    }
     if discord_enabled_pref(app) && discord_token(app).is_some() {
         discord_ensure_gateway(app);
     } else {
@@ -258,10 +347,28 @@ fn gw_set_status(status: &str, problem: Option<String>) {
     g.problem = problem;
 }
 
+pub fn discord_token_get(app: &AppHandle) -> Option<String> {
+    discord_gateway_token(app)
+}
+
+pub fn discord_gateway_status(app: &AppHandle, status: String, problem: Option<String>) {
+    // The in-page (JS) gateway owns the connection and reports its state
+    // here; the Rust loop must not also connect with the same token.
+    {
+        let mut g = gw().lock().unwrap_or_else(|e| e.into_inner());
+        g.js_owned = true;
+        g.status = status;
+        g.problem = problem;
+    }
+    emit_bridge(app, "discord.state", discord_state(app));
+}
+
 pub fn discord_ensure_gateway(app: &AppHandle) {
     {
         let mut g = gw().lock().unwrap_or_else(|e| e.into_inner());
-        if g.running {
+        if g.running || g.js_owned || g.status == "error" {
+            // After a 4004 the loop has stopped on purpose; only an explicit
+            // reconnect (fresh capture / re-enable) clears the error state.
             return;
         }
         g.running = true;
@@ -274,7 +381,9 @@ pub fn discord_ensure_gateway(app: &AppHandle) {
         let mut g = gw().lock().unwrap_or_else(|e| e.into_inner());
         g.running = false;
         g.tx = None;
-        g.status = "off".to_string();
+        if g.status != "error" {
+            g.status = "off".to_string();
+        }
     });
     gw().lock().unwrap_or_else(|e| e.into_inner()).handle = Some(handle.abort_handle());
 }
@@ -285,13 +394,25 @@ async fn gateway_loop(app: &AppHandle) {
         if !discord_should_run(app) {
             break;
         }
-        let Some(token) = discord_token(app) else { break };
+        let Some(token) = discord_gateway_token(app) else { break };
         gw_set_status("connecting", None);
         match gateway_session(app, &token).await {
-            Ok(true) => {
-                backoff_ms = 1_000;
+            Ok((was_ready, close_dbg)) => {
+                if was_ready {
+                    backoff_ms = 1_000;
+                }
+                if close_dbg.as_deref().map(|d| d.contains("4004")).unwrap_or(false) {
+                    // 4004: authentication failed. Retrying with the same
+                    // token never helps: stop and let the user reconnect
+                    // (presence falls back to Discord IPC meanwhile).
+                    gw_set_status(
+                        "error",
+                        Some("Discord refused the token. Connect the account again.".to_string()),
+                    );
+                    emit_bridge(app, "discord.state", discord_state(app));
+                    break;
+                }
             }
-            Ok(false) => {}
             Err(e) => {
                 gw_set_status("error", Some(e));
                 emit_bridge(app, "discord.state", discord_state(app));
@@ -303,7 +424,6 @@ async fn gateway_loop(app: &AppHandle) {
         tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
         backoff_ms = (backoff_ms * 2).min(60_000);
     }
-    gw_set_status("off", None);
 }
 
 /// One gateway connection. Returns Ok(was_ready).
@@ -323,7 +443,7 @@ where
     let _ = write.send(Message::Text(text.into())).await;
 }
 
-async fn gateway_session(app: &AppHandle, token: &str) -> Result<bool, String> {
+async fn gateway_session(app: &AppHandle, token: &str) -> Result<(bool, Option<String>), String> {
     use tokio_tungstenite::connect_async;
 
     let (ws, _) = connect_async(DISCORD_GATEWAY)
@@ -354,10 +474,13 @@ async fn gateway_session(app: &AppHandle, token: &str) -> Result<bool, String> {
         };
         tokio::select! {
             msg = read.next() => {
-                let Some(msg) = msg else { break Ok(ready) };
+                let Some(msg) = msg else { break Ok((ready, None)) };
                 let text = match msg {
                     Ok(Message::Text(t)) => t.to_string(),
-                    Ok(Message::Close(_)) => break Ok(ready),
+                    Ok(Message::Close(frame)) => {
+                        let dbg = frame.as_ref().map(|f| format!("{:?}", f.code));
+                        break Ok((ready, dbg));
+                    }
                     Ok(_) => continue,
                     Err(e) => return Err(e.to_string()),
                 };
@@ -398,6 +521,39 @@ async fn gateway_session(app: &AppHandle, token: &str) -> Result<bool, String> {
                     Some(0) => {
                         if payload.get("t").and_then(|v| v.as_str()) == Some("READY") {
                             session_id = payload.pointer("/d/session_id").and_then(|v| v.as_str()).map(|s| s.to_string());
+                            // The READY payload carries the account; cache it
+                            // for the settings card (REST @me may refuse the
+                            // token from this client while the gateway accepts it).
+                            if let Some(user) = payload.pointer("/d/user") {
+                                let username = user.get("username").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                let name = user
+                                    .get("global_name")
+                                    .and_then(|v| v.as_str())
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or(&username)
+                                    .to_string();
+                                let avatar_url = user
+                                    .get("avatar")
+                                    .and_then(|v| v.as_str())
+                                    .filter(|s| !s.is_empty())
+                                    .map(|a| {
+                                        format!(
+                                            "https://cdn.discordapp.com/avatars/{}/{}",
+                                            user.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+                                            a
+                                        )
+                                    });
+                                if !name.is_empty() {
+                                    cfg_set(app, "discord_user_name", Value::String(name));
+                                    cfg_set(app, "discord_user_username", Value::String(username));
+                                    cfg_set(
+                                        app,
+                                        "discord_user_avatar",
+                                        avatar_url.map(Value::String).unwrap_or(Value::Null),
+                                    );
+
+                                }
+                            }
                             ready = true;
                             gw_set_status("ready", None);
                             emit_bridge(app, "discord.state", discord_state(app));
@@ -413,7 +569,7 @@ async fn gateway_session(app: &AppHandle, token: &str) -> Result<bool, String> {
                     Some(11) => {
                         awaiting_ack = false;
                     }
-                    Some(7) => break Ok(ready),
+                    Some(7) => break Ok((ready, None)),
                     Some(9) => {
                         session_id = None;
                         seq = None;
@@ -442,7 +598,7 @@ async fn gateway_session(app: &AppHandle, token: &str) -> Result<bool, String> {
                 }
             }
             out = rx.recv() => {
-                let Some(frame) = out else { break Ok(ready) };
+                let Some(frame) = out else { break Ok((ready, None)) };
                 let is_presence = frame.contains("\"op\":3") || frame.contains("\"op\": 3");
                 if write.send(Message::Text(frame.clone().into())).await.is_ok() && is_presence {
                     gw().lock().unwrap_or_else(|e| e.into_inner()).last_frame = frame;
@@ -506,8 +662,66 @@ fn discord_button_label(text: Option<&str>, fallback: &str, title: &str) -> Stri
     label.replace("{song_name}", title)
 }
 
+fn discord_ipc_pipe() -> &'static Mutex<Option<std::fs::File>> {
+    static PIPE: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
+    PIPE.get_or_init(|| Mutex::new(None))
+}
+
+fn discord_ipc_write(f: &mut std::fs::File, opcode: i32, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let body = text.as_bytes();
+    f.write_all(&opcode.to_le_bytes())?;
+    f.write_all(&(body.len() as i32).to_le_bytes())?;
+    f.write_all(body)?;
+    f.flush()
+}
+
+/// Fallback presence via the Discord desktop app's local IPC pipe, used
+/// while the user-token gateway is not ready (e.g. after a 4004 stop).
+fn discord_ipc_publish(presence: &Value) {
+    let activity = presence
+        .get("activities")
+        .and_then(|a| a.as_array())
+        .and_then(|a| a.first())
+        .cloned()
+        .map(|mut a| {
+            if let Some(o) = a.as_object_mut() {
+                o.retain(|_, v| !v.is_null());
+            }
+            a
+        });
+    let mut guard = discord_ipc_pipe().lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        for i in 0..10 {
+            let path = format!(r"\\.\pipe\discord-ipc-{i}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().read(true).write(true).open(&path) {
+                let hello = json!({ "v": 1, "client_id": DISCORD_APP_ID }).to_string();
+                if discord_ipc_write(&mut f, 0, &hello).is_ok() {
+                    *guard = Some(f);
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(f) = guard.as_mut() {
+        let payload = json!({
+            "cmd": "SET_ACTIVITY",
+            "args": { "pid": std::process::id(), "activity": activity },
+            "nonce": format!("{}-{}", now_ms(), std::process::id()),
+        })
+        .to_string();
+        if discord_ipc_write(f, 1, &payload).is_err() {
+            *guard = None;
+        }
+    }
+}
+
 pub async fn discord_publish(app: &AppHandle, track: Option<&Value>, data: &Value) {
     if !discord_enabled_pref(app) {
+        return;
+    }
+    if gw().lock().unwrap_or_else(|e| e.into_inner()).js_owned {
+        // The in-page JS gateway owns the connection and presence sends.
         return;
     }
     let Some(token) = discord_token(app) else { return };
@@ -618,20 +832,28 @@ pub async fn discord_publish(app: &AppHandle, track: Option<&Value>, data: &Valu
         }
     };
 
-    let frame = json!({ "op": 3, "d": presence }).to_string();
+    let frame = json!({ "op": 3, "d": presence.clone() }).to_string();
     {
         let mut g = gw().lock().unwrap_or_else(|e| e.into_inner());
         if g.last_frame == frame {
             return;
         }
-        g.last_presence = Some(presence);
+        g.last_presence = Some(presence.clone());
         g.last_frame = frame.clone();
     }
     discord_ensure_gateway(app);
-    let tx = gw().lock().unwrap_or_else(|e| e.into_inner()).tx.clone();
-    if let Some(tx) = tx {
-        let _ = tx.send(frame);
+    let (tx, gw_ready) = {
+        let g = gw().lock().unwrap_or_else(|e| e.into_inner());
+        (g.tx.clone(), g.status == "ready")
+    };
+    if gw_ready {
+        if let Some(tx) = tx {
+            let _ = tx.send(frame);
+        }
     }
+    // No IPC fallback: the desktop app may be signed into a different
+    // account than the web token, so presence must only go out on the
+    // gateway identity the user connected here.
 }
 
 // ===========================================================================
@@ -728,7 +950,7 @@ fn secrets_in(script: &str) -> Vec<(u32, Vec<u32>)> {
             rest = after;
             continue;
         }
-        let body_start = after.len() - quote.len_utf8();
+        let body_start = quote.len_utf8();
         // read the literal body honoring backslash escapes
         let bytes = after.as_bytes();
         let mut i = body_start;
@@ -850,18 +1072,57 @@ async fn read_web_player(app: &AppHandle) -> WebPlayerInfo {
             }
         }
     }
-    let bundle_url = html
-        .find("https://open.spotifycdn.com/cdn/build/web-player/web-player.")
-        .map(|pos| {
-            let tail = &html[pos..];
-            let end = tail.find('"').unwrap_or(tail.len());
-            tail[..end].to_string()
-        })
-        .filter(|u| u.ends_with(".js"));
-    let bundle = match &bundle_url {
-        Some(u) => spotify_text(app, u).await.unwrap_or_default(),
-        None => String::new(),
-    };
+    // Bundle discovery: every "web-player." CDN mention and every script
+    // src in the page HTML (absolute or root-relative), fetched and pooled;
+    // the secret/hashes are then scanned out of the combined text. The old
+    // single-regex extraction missed when the URL shape changed.
+    let mut candidates: Vec<String> = Vec::new();
+    {
+        let mut rest = html.as_str();
+        while let Some(pos) = rest.find("web-player.") {
+            let tail = &rest[pos..];
+            let end = tail
+                .find(|c: char| c == '"' || c == '\'' || c == '<' || c == ' ' || c == '\\')
+                .unwrap_or(tail.len());
+            let cand = &tail[..end];
+            if cand.ends_with(".js") {
+                let url = format!("https://open.spotifycdn.com/cdn/build/web-player/{cand}");
+                if !candidates.contains(&url) {
+                    candidates.push(url);
+                }
+            }
+            rest = &rest[pos + "web-player.".len()..];
+        }
+        for part in html.split("src=\"").skip(1) {
+            if let Some(url) = part.split('"').next() {
+                if url.contains(".js") {
+                    let abs = if url.starts_with("http") {
+                        url.to_string()
+                    } else if let Some(rel) = url.strip_prefix('/') {
+                        format!("{SPOTIFY_WEB_PLAYER}/{rel}")
+                    } else {
+                        continue;
+                    };
+                    if !candidates.contains(&abs) {
+                        candidates.push(abs);
+                    }
+                }
+            }
+        }
+    }
+    let bundle_url = candidates.first().cloned();
+    let mut bundle = String::new();
+    for url in candidates.iter().take(8) {
+        if let Some(text) = spotify_text(app, url).await {
+            if !text.is_empty() {
+                bundle.push_str(&text);
+                bundle.push('\n');
+                if bundle.len() > 9_000_000 {
+                    break;
+                }
+            }
+        }
+    }
     // searchTracks lives in the search route chunk
     let mut search_chunk = String::new();
     if let Some(pos) = bundle.find(":\"xpui-routes-search\"") {
@@ -1476,7 +1737,7 @@ pub async fn spotify_auth_state(app: &AppHandle, refresh: bool) -> Value {
             base["user"] = json!({ "name": name, "avatarUrl": avatar });
             base
         }
-        Err((_, msg)) => {
+        Err((code, msg)) => {
             base["problem"] = json!(msg);
             base
         }

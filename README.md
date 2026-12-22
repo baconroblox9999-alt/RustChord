@@ -1,6 +1,6 @@
 # RustChord
 
-![BitChord banner — original artwork by kushagrasinghx](docs/shots/banner.png)
+![BitChord banner — original artwork by kushagrasinghx](https://raw.githubusercontent.com/kushagrasinghx/BitChord/main/Banner.png)
 
 **RustChord is a BitChord clone built with Rust** — a Tauri (WebView2) shell
 with a full Rust backend for Windows. The original app is
@@ -36,8 +36,10 @@ reimplemented in Rust in `src-tauri`.
 - Sleep timer, version switching, Lossless/Hi-Res/Dolby quality badges
 - **Spotify** integration — sign in with Spotify in an in-app window,
   play your Spotify playlists and Liked Songs
-- **Discord Rich Presence** — user-token gateway (Kizzy-style) with
-  track, artist, album artwork, timestamps, rate tag and buttons
+- Discord Rich Presence was **removed in 1.11.1** — Discord kept refusing
+  gateway identifies from this client (close code 4004), so the feature
+  and its Settings section are gone. If you need Discord RPC, use the
+  original BitChord PC app.
 - **Listen Together** — host or join a party and jam in sync with
   friends, on PC or phone (raw codes and invite links both accepted)
 - **BitChord Connect** — find phones running BitChord on your network
