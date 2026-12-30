@@ -24,6 +24,7 @@ const INIT_JS: &str = include_str!("init.js");
 mod connect;
 mod exclusive;
 mod rich;
+mod scrobble;
 
 const PARTY_SERVER_DEFAULT: &str = "https://bitchord-listen-together.onrender.com";
 
@@ -582,6 +583,18 @@ fn build_request(
             }
         }
     }
+    let is_browse = url.contains("/youtubei/v1/browse");
+    // Electron parity: page-issued browse calls already carry the right
+    // WEB_REMIX context from youtubei.js; forward the body untouched.
+    // Rewriting clientVersion or stripping fields changed the feed.
+    let body_replaced = false;
+    // Electron parity: signed requests carry a SAPISIDHASH computed for
+    // the request origin (extension/lib/ytAuth.ts signedFetch). Without
+    // it YouTube answers browse as an anonymous (playlist-only) feed
+    // even when the session cookies ride along. The earlier
+    // duplicate-Authorization 400s came from stripping X-Goog-AuthUser,
+    // not from the hash itself.
+    let inject_yt_cookie = inject_yt_cookie;
     if inject_yt_cookie {
         if let Some(cookie) = load_session(app, "session.dat") {
             builder = builder.header("Cookie", &cookie);
@@ -594,23 +607,30 @@ fn build_request(
                     builder = builder.header("X-Goog-PageId", pid);
                 }
             }
-            if let Some(sapisid) = cookie_value(&cookie, "SAPISID") {
-                builder = builder.header(
-                    "Authorization",
-                    format!("SAPISIDHASH {}", sapisidhash(&sapisid, &origin)),
-                );
+            for name in ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"] {
+                if let Some(secret) = cookie_value(&cookie, name) {
+                    if !has_header("authorization") {
+                        builder = builder.header(
+                            "Authorization",
+                            format!("SAPISIDHASH {}", sapisidhash(&secret, &origin)),
+                        );
+                    }
+                    break;
+                }
             }
         }
     }
-    if let Some(body) = params.get("body") {
-        if let Some(text) = body.as_str() {
-            if params.get("bodyEncoding").and_then(|v| v.as_str()) == Some("base64") {
-                use base64::Engine;
-                if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(text) {
-                    builder = builder.body(bytes);
+    if !body_replaced {
+        if let Some(body) = params.get("body") {
+            if let Some(text) = body.as_str() {
+                if params.get("bodyEncoding").and_then(|v| v.as_str()) == Some("base64") {
+                    use base64::Engine;
+                    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(text) {
+                        builder = builder.body(bytes);
+                    }
+                } else if !text.is_empty() {
+                    builder = builder.body(text.to_string());
                 }
-            } else if !text.is_empty() {
-                builder = builder.body(text.to_string());
             }
         }
     }
@@ -945,7 +965,7 @@ async fn bridge_call(app: AppHandle, request: Value) -> Value {
     let result: Result<Value, (String, String)> = async {
         match method.as_str() {
             "ping" => Ok(json!({
-                "version": "1.11.1", "protocol": 1, "browser": "chromium",
+                "version": "1.12.0", "protocol": 1, "browser": "chromium",
                 "capabilities": ["yt", "yt.auth", "yt.stats", "addon", "lyrics", "spotify", "discord"],
             })),
             "yt.fetch" => {
@@ -1232,7 +1252,7 @@ async fn fetch_yt_account_info(app: &AppHandle) {
             "url": format!("https://music.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"),
             "method": "POST",
             "headers": Value::Object(headers),
-            "body": "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20251006.03.00\",\"hl\":\"en\",\"gl\":\"US\"},\"user\":{}}}",
+            "body": "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20251006.03.00\",\"hl\":\"en\",\"gl\":\"US\"}}}",
         });
         let resp = do_http(app, &params, true).await.ok()?;
         let body_text = resp.get("body").and_then(|b| b.as_str())?;
@@ -1367,15 +1387,29 @@ async fn yt_signin_window(app: AppHandle) -> bool {
         // All cookies in the webview: SAPISID lives on google.com, which a
         // per-URL query for music.youtube.com would miss.
         if let Ok(cookies) = wv.cookies() {
-            // Prefer the exact cookie set a request to music.youtube.com
-            // would carry (like the extension's cookies.get at MUSIC_ORIGIN):
-            // SAPISID exists per-domain, and signing with a google.com
-            // SAPISID for a youtube.com origin is rejected with 401.
-            let yt_url: tauri::Url = "https://music.youtube.com".parse().unwrap();
-            let music_header = wv
-                .cookies_for_url(yt_url)
-                .map(|c| headers_to_cookie_header(&c))
-                .unwrap_or_default();
+            // Merge the cookie sets for each Google/YouTube domain (the
+            // extension reads SAPISID at MUSIC_ORIGIN via cookies.get):
+            // Tauri's cookies_for_url(music.youtube.com) misses the
+            // .google.com SAPISID, which is the one SAPISIDHASH needs.
+            let mut merged: Vec<tauri::webview::Cookie> = Vec::new();
+            let mut seen_names = std::collections::HashSet::new();
+            for domain_url in [
+                "https://music.youtube.com",
+                "https://www.youtube.com",
+                "https://www.google.com",
+                "https://google.com",
+            ] {
+                if let Ok(parsed) = domain_url.parse::<tauri::Url>() {
+                    if let Ok(list) = wv.cookies_for_url(parsed) {
+                        for c in list {
+                            if seen_names.insert(c.name().to_string()) {
+                                merged.push(c);
+                            }
+                        }
+                    }
+                }
+            }
+            let music_header = headers_to_cookie_header(&merged);
             let header = if cookie_value(&music_header, "SAPISID").is_some()
                 || cookie_value(&music_header, "__Secure-1PSID").is_some()
                 || cookie_value(&music_header, "__Secure-3PSID").is_some()
@@ -1458,6 +1492,60 @@ async fn discord_signin_window(app: AppHandle) -> bool {
 #[tauri::command]
 async fn spotify_signin_window(app: AppHandle) -> bool {
     rich::spotify_signin_window(app).await
+}
+
+#[tauri::command]
+fn scrobble_snapshot(app: AppHandle) -> Value {
+    scrobble::snapshot(&app)
+}
+
+#[tauri::command]
+fn scrobble_set(app: AppHandle, change: Value) -> Value {
+    let snap = scrobble::apply_settings(&app, &change);
+    let app2 = app.clone();
+    tokio::spawn(async move {
+        scrobble::flush(&app2).await;
+    });
+    snap
+}
+
+#[tauri::command]
+async fn scrobble_connect_lastfm(app: AppHandle) -> Value {
+    let app2 = app.clone();
+    tokio::spawn(async move {
+        scrobble::connect_lastfm(app2).await;
+    });
+    scrobble::snapshot(&app)
+}
+
+#[tauri::command]
+fn scrobble_cancel_lastfm(app: AppHandle) -> Value {
+    scrobble::cancel_lastfm(&app)
+}
+
+#[tauri::command]
+async fn scrobble_connect_listenbrainz(app: AppHandle, token: String) -> Value {
+    scrobble::connect_listenbrainz(&app, &token).await
+}
+
+#[tauri::command]
+async fn scrobble_connect_resonance(app: AppHandle, details: Value) -> Value {
+    scrobble::connect_resonance(&app, &details).await
+}
+
+#[tauri::command]
+fn scrobble_disconnect(app: AppHandle, service: String) -> Value {
+    scrobble::disconnect(&app, &service)
+}
+
+#[tauri::command]
+async fn scrobble_now_playing(app: AppHandle, track: Value, position_sec: f64) {
+    scrobble::now_playing(&app, &track, &json!(position_sec)).await;
+}
+
+#[tauri::command]
+async fn scrobble_listen(app: AppHandle, play: Value) {
+    scrobble::listen(&app, &play).await;
 }
 
 #[tauri::command]
@@ -2032,6 +2120,7 @@ pub fn run() {
                 .initialization_script(INIT_JS)
                 .build()?;
             let _ = window;
+            scrobble::start_flush_timer(app.handle().clone());
             build_tray(app.handle())?;
             #[cfg(windows)]
             if let Ok(hwnd) = window.hwnd() {
@@ -2068,6 +2157,15 @@ pub fn run() {
             bridge_stream_abort,
             yt_signin_window,
             discord_signin_window,
+            scrobble_snapshot,
+            scrobble_set,
+            scrobble_connect_lastfm,
+            scrobble_cancel_lastfm,
+            scrobble_connect_listenbrainz,
+            scrobble_connect_resonance,
+            scrobble_disconnect,
+            scrobble_now_playing,
+            scrobble_listen,
             discord_token_get,
             discord_gateway_status,
             spotify_signin_window,

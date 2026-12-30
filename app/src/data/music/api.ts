@@ -176,6 +176,7 @@ export async function fetchBrowse({ browseId, params }: BrowseLink): Promise<Bro
     ...(memo?.getType(YTNodes.MusicCarouselShelf) ?? []),
     ...(memo?.getType(YTNodes.MusicShelf) ?? []),
     ...(memo?.getType(YTNodes.MusicPlaylistShelf) ?? []),
+    ...(memo?.getType(YTNodes.MusicCardShelf) ?? []),
   ];
   const header = memo?.getType(YTNodes.MusicHeader)?.[0] ?? (response.header as unknown);
   return mapBrowse({ header, sections }, '');

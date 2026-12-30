@@ -20,7 +20,7 @@ import { greet, HandshakeError, Link, type Own } from './link';
 
 const SCAN_MS = 12_000;
 const NETWORK_POLL_MS = 4_000;
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 
 interface PairedPhone {
   id: string;

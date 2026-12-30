@@ -1,6 +1,6 @@
 [package]
 name = "rustchord-tauri"
-version = "1.11.1"
+version = "1.12.0"
 description = "RustChord — BitChord (original app by kushagrasinghx) clone built with Rust: Tauri shell, Rust backend."
 authors = ["J4ked3v"]
 edition = "2021"
@@ -18,6 +18,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 sha1 = "0.10"
+md5 = "0.7"
 base64 = "0.22"
 tokio = { version = "1", features = ["time", "sync", "macros"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }

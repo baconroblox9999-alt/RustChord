@@ -58,6 +58,27 @@
       },
     },
     openExternal: (url) => { invoke('open_external', { url }).catch(() => {}); },
+    // Scrobbling (Last.fm / ListenBrainz / Resonance) in the Rust backend.
+    scrobbling: {
+      snapshot: () => invoke('scrobble_snapshot'),
+      set: (change) => invoke('scrobble_set', { change }),
+      connectLastfm: () => invoke('scrobble_connect_lastfm'),
+      cancelLastfm: () => invoke('scrobble_cancel_lastfm'),
+      connectListenBrainz: (token) => invoke('scrobble_connect_listenbrainz', { token }),
+      connectResonance: (details) => invoke('scrobble_connect_resonance', { details }),
+      disconnect: (service) => invoke('scrobble_disconnect', { service }),
+      nowPlaying: (track, positionSec) => {
+        invoke('scrobble_now_playing', { track, positionSec }).catch(() => {});
+      },
+      listen: (play) => {
+        invoke('scrobble_listen', { play }).catch(() => {});
+      },
+      onChange: (cb) => {
+        let un = null;
+        window.__TAURI__.event.listen('scrobble-event', (e) => cb(e.payload)).then((u) => { un = u; });
+        return () => { if (un) un(); };
+      },
+    },
     // Bit-Perfect (WASAPI Exclusive) in the Rust backend.
     exclusiveAudio: {
       supported: () => invoke('exclusive_supported'),

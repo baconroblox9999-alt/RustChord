@@ -1,4 +1,4 @@
-import { SiSpotify, SiYoutubemusic } from 'react-icons/si';
+import { SiLastdotfm, SiSpotify, SiYoutubemusic } from 'react-icons/si';
 import { MdOutlineExtension } from 'react-icons/md';
 import { History, Sparkles } from 'lucide-react';
 import { config } from '@/config';
@@ -7,6 +7,7 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { useExtension } from '@/extension/useExtension';
 import { useYtAuth } from '@/extension/useYtAuth';
 import { useHistorySettings } from '@/playback/historyReporting';
+import { scrobblingAvailable, useScrobblingSummary } from '@/playback/scrobbling';
 import { useYoutubePremium } from '@/playback/youtube/premium';
 import { useSignedIn } from '@/data/music/queries';
 import { Glyph, LinkRow } from './SettingsPage';
@@ -31,6 +32,7 @@ export default function AccountSettingsPage() {
   const present = extension.state === 'present';
   const signedIn = useSignedIn();
   const premiumAudio = useYoutubePremium((s) => s.enabled);
+  const scrobblingText = useScrobblingSummary();
   const setPremiumAudio = useYoutubePremium((s) => s.setEnabled);
   return (
     <div className={settingsUi.centered}>
@@ -47,6 +49,14 @@ export default function AccountSettingsPage() {
             <span className={settingsUi.integrationName}>Spotify</span>
             {present ? <SpotifyIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
           </div>
+          {scrobblingAvailable && (
+            <LinkRow
+              to="/settings/scrobbling"
+              icon={<Glyph Icon={SiLastdotfm} color="#d51007" />}
+              title="Scrobbling"
+              value={scrobblingText}
+            />
+          )}
           {!config.desktop && (
             <LinkRow
               to="/extension"

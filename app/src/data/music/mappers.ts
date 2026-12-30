@@ -352,6 +352,46 @@ export function mapShelf(node: unknown): Shelf | null {
       linkOf(shelf.header?.more_content?.endpoint),
     );
   }
+  if (n?.type === 'MusicCardShelf') {
+    // A hero song card plus its inner rows (search-shaped): the card itself
+    // is the first item, its contents follow.
+    const card = n as unknown as YTNodes.MusicCardShelf;
+    const items: MusicItem[] = [];
+    const videoId = (card.on_tap?.payload as { videoId?: string } | undefined)?.videoId;
+    const link = linkOf(card.on_tap);
+    const id = link?.browseId ?? videoId;
+    if (id) {
+      const subtitle = text(card.subtitle);
+      const base = kindOf(/^Artist/i.test(subtitle) ? 'artist' : /^Album|^Single|^EP/i.test(subtitle) ? 'album' : /^Playlist/i.test(subtitle) ? 'playlist' : videoId ? (/^Video/i.test(subtitle) ? 'video' : 'song') : undefined, id);
+      const classified = videoId && (base === 'song' || base === 'video')
+        ? classifyRow({
+            types: statedMusicVideoTypes(card),
+            episode: isEpisodeRow(card),
+            rowType: /^Video/i.test(subtitle) ? 'video' : null,
+            wideArtwork: isWideThumbnail(card.thumbnail),
+          })
+        : null;
+      items.push({
+        kind: classified ?? base,
+        id,
+        title: text(card.title),
+        subtitle,
+        artists: [],
+        album: null,
+        thumbnail: thumbnailOf(card),
+        wide: classified ? classified === 'video' : false,
+        durationSec: null,
+        explicit: explicitOf(card.subtitle_badges),
+      });
+    }
+    for (const inner of card.contents ?? []) {
+      const mapped = mapItem(inner);
+      if (mapped) items.push(mapped);
+    }
+    const title = text(card.header?.title) || text(card.title);
+    if (!title || !items.length) return null;
+    return { title, strapline: null, layout: layoutFor(items, false), items, seeAll: link };
+  }
   if (n?.type === 'MusicShelf') {
     const shelf = n as unknown as YTNodes.MusicShelf;
     return mapShelfItems(

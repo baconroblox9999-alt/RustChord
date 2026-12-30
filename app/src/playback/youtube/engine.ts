@@ -1093,7 +1093,9 @@ export class YouTubeEngine {
     this.current = null;
     this.direct = null;
     // The SABR adapter's dispose() unregisters Shaka's http(s) schemes; the addon's go through ours too.
-    this.registerMediaSchemes(true);
+    for (const scheme of ['http', 'https', MEDIA_SCHEME]) {
+      this.registerMediaSchemes(true);
+    }
     this.proxyMedia = true;
     this.onYouTube = null;
     this.addonPlaying = { key, meta, retried: this.addonPlaying?.key === key ? this.addonPlaying.retried : false };
@@ -1757,7 +1759,9 @@ export class YouTubeEngine {
     this.adapter = null;
     if (hadAdapter) {
       // SabrStreamingAdapter.dispose() unregisters Shaka's global http/https schemes; restore them so another deck never loses network transport.
-      this.registerMediaSchemes(true);
+      for (const scheme of ['http', 'https', MEDIA_SCHEME]) {
+        this.registerMediaSchemes(true);
+      }
     }
     collectGarbage();
   }
