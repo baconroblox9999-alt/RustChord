@@ -8,7 +8,7 @@ with a full Rust backend for Windows. The original app is
 **kushagrasinghx**; the desktop web UI comes from the official PC app
 ([TeamBitChord/BitChord-PC](https://github.com/TeamBitChord/BitChord-PC),
 GPL-3.0), and everything the Electron main process used to do — the bridge,
-HTTP proxying, downloads, sessions, Discord/Spotify, LAN Connect, tray — is
+HTTP proxying, downloads, sessions, Spotify, LAN Connect, tray — is
 reimplemented in Rust in `src-tauri`.
 
 > 1.11.0 is a full rebuild: the previous WinUI 3 + C# shell was replaced by
