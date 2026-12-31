@@ -69,11 +69,18 @@ or sign in.
 ## Downloads
 
 See [Releases](../../releases):
-- `RustChord_1.11.0_x64-setup.exe` — per-user installer (no admin),
+- `RustChord_1.12.0_x64-setup.exe` - per-user installer (no admin),
   uninstalls from Windows Settings. Needs the WebView2 runtime
   (preinstalled on Windows 11; the setup downloads the bootstrapper
   on Windows 10 machines that lack it).
-- `RustChord-1.11.0-portable.zip` — just `RustChord.exe`, no install.
+- `RustChord-1.12.0-portable.zip` - just `RustChord.exe`, no install.
+
+> **Windows SmartScreen note:** builds are not code-signed yet (same
+> as the original BitChord PC app). On some machines Windows SmartScreen
+> may show "Windows protected your PC" on first install — choose
+> **More info → Run anyway**. If you are updating over an existing
+> install, Windows normally does not show this again, so there is
+> nothing extra to do.
 
 ## Credits
 
