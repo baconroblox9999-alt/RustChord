@@ -36,10 +36,6 @@ reimplemented in Rust in `src-tauri`.
 - Sleep timer, version switching, Lossless/Hi-Res/Dolby quality badges
 - **Spotify** integration — sign in with Spotify in an in-app window,
   play your Spotify playlists and Liked Songs
-- Discord Rich Presence was **removed in 1.11.1** — Discord kept refusing
-  gateway identifies from this client (close code 4004), so the feature
-  and its Settings section are gone. If you need Discord RPC, use the
-  original BitChord PC app.
 - **Listen Together** — host or join a party and jam in sync with
   friends, on PC or phone (raw codes and invite links both accepted)
 - **BitChord Connect** — find phones running BitChord on your network
