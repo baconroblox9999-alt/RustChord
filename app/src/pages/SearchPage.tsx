@@ -16,6 +16,9 @@ import { Shelves } from '@/components/music/ShelfView';
 import { TrackMenu } from '@/components/music/TrackMenu';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
 import { useCategories, useSearch, useYouTubeReady } from '@/data/music/queries';
+import { fetchSpotifyPlaylists } from '@/data/spotify/api';
+import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
+import { useYtAuth } from '@/extension/useYtAuth';
 import type { MusicItem, SearchResults, Shelf } from '@/data/music/types';
 import { isMusicItemCurrent, isTrackRowCurrent } from '@/components/music/nowPlayingMatch';
 import { PlayingIndicator } from '@/components/music/PlayingIndicator';
@@ -141,18 +144,67 @@ function ResultsSkeleton() {
   );
 }
 
+/**
+ * Spotify results in BitChord's own layout (the content is Spotify's,
+ * grouped as tracks/artists/albums/playlists by the backend search).
+ * Shown when Spotify is signed in: leading the page when YouTube is
+ * not signed in, below the YouTube results otherwise.
+ */
+function SpotifyResults({ query }: { query: string }) {
+  const signedIn = useSpotifySignedIn();
+  const playlists = useQuery({
+    queryKey: ['spotify', 'search-playlists', query],
+    queryFn: async () => {
+      const all = await fetchSpotifyPlaylists();
+      const q = query.trim().toLowerCase();
+      return q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all;
+    },
+    enabled: signedIn,
+    staleTime: 5 * 60_000,
+  });
+  if (!signedIn || !playlists.data?.length) return null;
+  const items: MusicItem[] = playlists.data.slice(0, 12).map((p) => ({
+    kind: 'spotify-playlist',
+    id: p.id,
+    title: p.name,
+    subtitle: p.owner ? `Spotify Playlist • ${p.owner}` : 'Spotify Playlist',
+    artists: [],
+    album: null,
+    thumbnail: p.imageUrl,
+    wide: false,
+    durationSec: null,
+    explicit: false,
+  }));
+  return (
+    <section aria-label="Spotify results">
+      <h2 className={sectionTitle}>Spotify</h2>
+      <Shelves
+        shelves={[{ title: 'Spotify Playlists', strapline: 'From Spotify', layout: 'square', items, seeAll: null }]}
+      />
+    </section>
+  );
+}
+
 function Results({ query }: { query: string }) {
   const search = useSearch(query);
-  if (search.isError) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
-  if (!search.data) return <ResultsSkeleton />;
+  const ytAuth = useYtAuth();
+  const ytSignedIn = ytAuth.state === 'ready' && ytAuth.auth.signedIn;
+  if (search.isError && ytSignedIn) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
+  if (!search.data && ytSignedIn) return <ResultsSkeleton />;
   const results = search.data;
-  const shelves = shelvesFor(results);
-  if (!results.top.length && !shelves.length) {
-    return <EmptyState title="No Results" detail={`Try a new search for something other than “${query}”.`} />;
+  const shelves = results ? shelvesFor(results) : [];
+  if ((!results?.top.length && !shelves.length)) {
+    return (
+      <>
+        {!ytSignedIn && <SpotifyResults query={query} />}
+        <EmptyState title="No Results" detail={`Try a new search for something other than “${query}”.`} />
+      </>
+    );
   }
   return (
     <>
-      {results.top.length > 0 && (
+      {!ytSignedIn && <SpotifyResults query={query} />}
+      {results && results.top.length > 0 && (
         <section aria-label="Top Results">
           <h2 className={sectionTitle}>Top Results</h2>
           <div className={topGrid}>
@@ -163,6 +215,7 @@ function Results({ query }: { query: string }) {
         </section>
       )}
       <Shelves shelves={shelves} />
+      {ytSignedIn && <SpotifyResults query={query} />}
     </>
   );
 }

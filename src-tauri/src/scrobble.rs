@@ -46,7 +46,7 @@ fn lastfm_secret() -> String {
 }
 
 fn user_agent() -> String {
-    format!("RustChord/1.12.0 (https://github.com/baconroblox9999-alt/RustChord)")
+    format!("RustChord/1.12.1 (https://github.com/baconroblox9999-alt/RustChord)")
 }
 
 // ---- pure helpers (scrobbleCore.ts) ----------------------------------------

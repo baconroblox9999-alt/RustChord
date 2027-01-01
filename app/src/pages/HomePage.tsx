@@ -3,6 +3,8 @@ import { PageHeader } from '@/components/PageHeader';
 import { Shelves, TrackShelf } from '@/components/music/ShelfView';
 import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { useHome, useLibrary, useYouTubeReady } from '@/data/music/queries';
+import { useSpotifyHomeShelves } from '@/data/spotify/home';
+import { useYtAuth } from '@/extension/useYtAuth';
 import type { Track } from '@/data/music/types';
 import { HomeSkeleton } from '@/skeletons/PageSkeletons';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
@@ -28,6 +30,12 @@ export default function HomePage() {
   const { missing } = useYouTubeReady();
   const home = useHome();
   const recent = useRecentlyPlayed();
+  const ytAuth = useYtAuth();
+  const ytSignedIn = ytAuth.state === 'ready' && ytAuth.auth.signedIn;
+  // No YouTube account signed in: Spotify shelves lead the page.
+  // Signed in to both: they follow the YouTube feed. Either way the
+  // layout and playback source (YouTube Music) stay BitChord's own.
+  const spotifyShelves = useSpotifyHomeShelves(missing || !ytSignedIn);
   const sentinel = useRef<HTMLDivElement>(null);
 
   // Loads the next shelves before the bottom comes into view; after a failed
@@ -46,6 +54,14 @@ export default function HomePage() {
   }, [home.hasNextPage, home.isFetchingNextPage, home.isFetchNextPageError, home.fetchNextPage]);
 
   if (missing) {
+    if (spotifyShelves.length) {
+      return (
+        <>
+          <PageHeader title="Home" />
+          <Shelves shelves={spotifyShelves} />
+        </>
+      );
+    }
     return (
       <>
         <PageHeader title="Home" />
@@ -62,17 +78,24 @@ export default function HomePage() {
       </>
     );
   }
-  if (!home.data) return <HomeSkeleton />;
+  if (!home.data) {
+    if (spotifyShelves.length || !ytSignedIn) return <HomeSkeleton />;
+    return <HomeSkeleton />;
+  }
 
   // YouTube's feed can carry its own, older Recently Played; the history wins, as on the phone.
   const shelves = home.data.pages
     .flatMap((page) => page.data)
     .filter((shelf) => !(recent.length > 0 && shelf.title.trim().toLowerCase() === RECENT_TITLE.toLowerCase()));
+  const leadShelves = ytSignedIn ? [] : spotifyShelves;
+  const tailShelves = ytSignedIn ? spotifyShelves : [];
   return (
     <>
       <PageHeader title="Home" />
+      {leadShelves.length > 0 && <Shelves shelves={leadShelves} />}
       {recent.length > 0 && <TrackShelf title={RECENT_TITLE} to="/library/recent" tracks={recent} source={RECENT_SOURCE} />}
       <Shelves shelves={shelves} />
+      {tailShelves.length > 0 && <Shelves shelves={tailShelves} />}
       <div ref={sentinel} />
       {home.isFetchingNextPage && <ShelfSkeleton kind="square" />}
       {home.isFetchNextPageError && <LoadMoreError onRetry={() => void home.fetchNextPage()} />}

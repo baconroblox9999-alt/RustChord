@@ -1,6 +1,6 @@
 [package]
 name = "rustchord-tauri"
-version = "1.12.0"
+version = "1.12.1"
 description = "RustChord — BitChord (original app by kushagrasinghx) clone built with Rust: Tauri shell, Rust backend."
 authors = ["J4ked3v"]
 edition = "2021"

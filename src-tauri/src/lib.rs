@@ -965,7 +965,7 @@ async fn bridge_call(app: AppHandle, request: Value) -> Value {
     let result: Result<Value, (String, String)> = async {
         match method.as_str() {
             "ping" => Ok(json!({
-                "version": "1.12.0", "protocol": 1, "browser": "chromium",
+                "version": "1.12.1", "protocol": 1, "browser": "chromium",
                 "capabilities": ["yt", "yt.auth", "yt.stats", "addon", "lyrics", "spotify", "discord"],
             })),
             "yt.fetch" => {

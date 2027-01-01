@@ -2,12 +2,39 @@ import { ArrowUpRight, ChevronsUpDown } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { useRefreshYtAuth, useSelectChannel, useSetConnected, useYtAuth } from '@/extension/useYtAuth';
+import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 
 const SIGN_IN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/';
 
-// The signed-out capsule matches Android's onboarding primary button (white bg, black text, Google G mark).
-const googlePill =
-  'inline-flex h-10 w-full max-w-full items-center justify-center gap-2.5 rounded-pill border border-black/10 bg-white px-4 type-[600_12px/16px] text-black shadow-[0_1px_4px_rgb(0_0_0/0.16)] transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.98]';
+// Two compact sign-in buttons side by side (Google + Spotify).
+const googleBtn =
+  'inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-pill border border-black/10 bg-white px-2 type-[600_12px/16px] text-black shadow-[0_1px_4px_rgb(0_0_0/0.16)] transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.98]';
+const spotifyBtn =
+  'inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-pill border border-black/10 bg-[#1ed760] px-2 type-[600_12px/16px] text-black shadow-[0_1px_4px_rgb(0_0_0/0.16)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98]';
+
+function SpotifyIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="flex-none" fill="#000">
+      <path d="M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zm5.5 17.3a.75.75 0 0 1-1.02.25c-2.8-1.7-6.31-2.09-10.45-1.16a.75.75 0 0 1-.33-1.47c4.55-1.02 8.45-.56 11.55 1.36.34.2.45.68.25 1.02zm1.47-3.37a.94.94 0 0 1-1.28.32c-3.2-1.95-8.07-2.52-11.86-1.39a.94.94 0 0 1-.52-1.8c4.34-1.3 9.74-.65 13.34 1.59.42.26.56.84.32 1.28zm.1-3.5C15.3 8.2 8.98 7.85 5.16 9.02a1.13 1.13 0 0 1-.66-2.16c4.28-1.3 11.08-.9 15.28 1.57a1.13 1.13 0 0 1-1.16 1.97l.45.03z" />
+    </svg>
+  );
+}
+
+function signInSpotify(): void {
+  const tauri = (window as unknown as { __TAURI__?: { core?: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__;
+  tauri?.core
+    ?.invoke('bridge_call', {
+      request: {
+        channel: 'bitchord-bridge',
+        protocol: 1,
+        direction: 'to-extension',
+        id: 'spotify-signin',
+        method: 'spotify.signIn',
+        params: {},
+      },
+    })
+    .catch(() => undefined);
+}
 const pill =
   'self-start rounded-pill bg-key px-3.5 py-[5px] type-[600_13px/18px] text-white hover:brightness-[1.08] disabled:opacity-60';
 const avatar = 'inline-grid flex-none place-items-center rounded-full bg-quinary object-cover type-[600_11px/1] text-secondary';
@@ -56,6 +83,7 @@ function Avatar({ src, name, size }: { src: string | null; name: string; size: n
  */
 export function AccountButton() {
   const status = useYtAuth();
+  const spotifySignedIn = useSpotifySignedIn();
   const select = useSelectChannel();
   const connect = useSetConnected();
   const refresh = useRefreshYtAuth();
@@ -70,10 +98,23 @@ export function AccountButton() {
 
   if (!auth.browserSignedIn) {
     return (
-      <a className={googlePill} href={SIGN_IN_URL} target="_blank" rel="noreferrer">
-        <GoogleIcon size={18} />
-        <span>Continue with Google</span>
-      </a>
+      <div className="flex w-full gap-2">
+        <a className={googleBtn} href={SIGN_IN_URL} target="_blank" rel="noreferrer">
+          <GoogleIcon size={16} />
+          <span className="truncate">Google</span>
+        </a>
+        {spotifySignedIn ? (
+          <a className={spotifyBtn} href="/settings/account">
+            <SpotifyIcon size={16} />
+            <span className="truncate">Spotify</span>
+          </a>
+        ) : (
+          <button type="button" className={spotifyBtn} onClick={signInSpotify}>
+            <SpotifyIcon size={16} />
+            <span className="truncate">Spotify</span>
+          </button>
+        )}
+      </div>
     );
   }
   if (!auth.connected) {
@@ -87,17 +128,23 @@ export function AccountButton() {
     // Signed in to the browser, but the account couldn't be read (the reason is on the Extension page).
     if (retryFailed) {
       return (
-        <a
-          className={googlePill}
-          href={SIGN_IN_URL}
-          target="_blank"
-          rel="noreferrer"
-          title={auth.problem ?? undefined}
-          onClick={() => setRetryFailed(false)}
-        >
-          <GoogleIcon size={18} />
-          <span>Sign In Again</span>
-        </a>
+        <div className="flex w-full gap-2">
+          <a
+            className={googleBtn}
+            href={SIGN_IN_URL}
+            target="_blank"
+            rel="noreferrer"
+            title={auth.problem ?? undefined}
+            onClick={() => setRetryFailed(false)}
+          >
+            <GoogleIcon size={16} />
+            <span className="truncate">Google</span>
+          </a>
+          <button type="button" className={spotifyBtn} onClick={signInSpotify}>
+            <SpotifyIcon size={16} />
+            <span className="truncate">Spotify</span>
+          </button>
+        </div>
       );
     }
     return (
