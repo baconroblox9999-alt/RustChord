@@ -1,8 +1,9 @@
 import { ArrowUpRight, ChevronsUpDown } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
-import { useRefreshYtAuth, useSelectChannel, useSetConnected, useYtAuth } from '@/extension/useYtAuth';
-import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
+import { PrefetchLink } from '@/components/PrefetchLink';
+import { useRefreshYtAuth, useSelectChannel, useSetConnected, useSignOutYt, useYtAuth } from '@/extension/useYtAuth';
+import { openSpotifySignIn, useSetSpotifyConnected, useSignOutSpotify, useSpotifyAuth } from '@/extension/useSpotifyAuth';
 
 const SIGN_IN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/';
 
@@ -10,7 +11,7 @@ const SIGN_IN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&co
 const googleBtn =
   'inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-pill border border-black/10 bg-white px-2 type-[600_12px/16px] text-black shadow-[0_1px_4px_rgb(0_0_0/0.16)] transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.98]';
 const spotifyBtn =
-  'inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-pill border border-black/10 bg-[#1ed760] px-2 type-[600_12px/16px] text-black shadow-[0_1px_4px_rgb(0_0_0/0.16)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98]';
+  'inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-pill border border-black/10 bg-[#1ed760] px-2 type-[600_12px/16px] text-black shadow-[0_1px_4px_rgb(0_0_0/0.16)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98] disabled:opacity-60';
 
 function SpotifyIcon({ size = 16 }: { size?: number }) {
   return (
@@ -20,21 +21,6 @@ function SpotifyIcon({ size = 16 }: { size?: number }) {
   );
 }
 
-function signInSpotify(): void {
-  const tauri = (window as unknown as { __TAURI__?: { core?: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__;
-  tauri?.core
-    ?.invoke('bridge_call', {
-      request: {
-        channel: 'bitchord-bridge',
-        protocol: 1,
-        direction: 'to-extension',
-        id: 'spotify-signin',
-        method: 'spotify.signIn',
-        params: {},
-      },
-    })
-    .catch(() => undefined);
-}
 const pill =
   'self-start rounded-pill bg-key px-3.5 py-[5px] type-[600_13px/18px] text-white hover:brightness-[1.08] disabled:opacity-60';
 const avatar = 'inline-grid flex-none place-items-center rounded-full bg-quinary object-cover type-[600_11px/1] text-secondary';
@@ -73,6 +59,16 @@ function Avatar({ src, name, size }: { src: string | null; name: string; size: n
   );
 }
 
+function SpotifyAvatar({ src, size }: { src: string | null; size: number }) {
+  return src ? (
+    <img className="flex-none rounded-full bg-[#1ed760] object-cover" src={src} alt="" width={size} height={size} referrerPolicy="no-referrer" />
+  ) : (
+    <span className="grid flex-none place-items-center rounded-full bg-[#1ed760]" style={{ width: size, height: size }} aria-hidden="true">
+      <SpotifyIcon size={Math.round(size * 0.62)} />
+    </span>
+  );
+}
+
 /**
  * The sidebar's account control: avatar and name when signed in,
  * or a white "Continue with Google" capsule when signed out.
@@ -83,45 +79,120 @@ function Avatar({ src, name, size }: { src: string | null; name: string; size: n
  */
 export function AccountButton() {
   const status = useYtAuth();
-  const spotifySignedIn = useSpotifySignedIn();
+  const spotifyStatus = useSpotifyAuth();
+  const spotifySignedIn = spotifyStatus.state === 'ready' && spotifyStatus.auth.signedIn;
+  const spotifyUser = spotifySignedIn ? spotifyStatus.auth.user : null;
+  const spotifyChecking = spotifyStatus.state === 'checking';
   const select = useSelectChannel();
   const connect = useSetConnected();
   const refresh = useRefreshYtAuth();
+  const signOutYt = useSignOutYt();
+  const spotifyConnect = useSetSpotifyConnected();
+  const spotifySignOut = useSignOutSpotify();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [spotifyAnchor, setSpotifyAnchor] = useState<HTMLElement | null>(null);
   // A retry that still can't read the account: re-reading the same session
   // won't change that, so the button becomes Google's own sign-in instead.
   const [retryFailed, setRetryFailed] = useState(false);
   const close = useCallback(() => setAnchor(null), []);
+  const closeSpotify = useCallback(() => setSpotifyAnchor(null), []);
 
   if (status.state !== 'ready') return null;
   const { auth } = status;
 
+  // Keep both services reachable from the sidebar at every state: signing in
+  // to one must never hide the other's control. A signed-in service shows its
+  // account instead of a sign-in pill; clicking Spotify's account opens its own
+  // menu, with the option to disconnect, just like the Google account above.
+  const spotifyChip = spotifySignedIn ? (
+    <>
+      <button
+        type="button"
+        className="inline-flex h-9 min-w-0 flex-1 items-center gap-2 rounded-pill border border-[#1ed76066] bg-[#1ed7601f] px-2 type-[600_12px/16px] text-primary transition-colors duration-150 hover:bg-[#1ed76033] aria-expanded:bg-[#1ed76033]"
+        title="Spotify account"
+        aria-haspopup="menu"
+        aria-expanded={spotifyAnchor !== null}
+        onClick={(event) => {
+          setAnchor(null);
+          setSpotifyAnchor(spotifyAnchor ? null : event.currentTarget);
+        }}
+      >
+        <SpotifyAvatar src={spotifyUser?.avatarUrl ?? null} size={22} />
+        <span className="min-w-0 flex-1 truncate text-left">{spotifyUser?.name ?? 'Spotify'}</span>
+      </button>
+      {spotifyAnchor && (
+        <Menu anchor={spotifyAnchor} placement="above-start" onClose={closeSpotify} label="Spotify account">
+          <MenuHeader>Spotify</MenuHeader>
+          <MenuItem
+            checked
+            icon={<SpotifyAvatar src={spotifyUser?.avatarUrl ?? null} size={20} />}
+            onSelect={closeSpotify}
+          >
+            {spotifyUser?.name ?? 'Spotify'}
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem
+            destructive
+            onSelect={() => {
+              closeSpotify();
+              spotifyConnect.mutate(false);
+            }}
+          >
+            Disconnect from BitChord
+          </MenuItem>
+          <MenuItem
+            destructive
+            disabled={spotifySignOut.isPending}
+            onSelect={() => {
+              closeSpotify();
+              spotifySignOut.mutate();
+            }}
+          >
+            Sign Out
+          </MenuItem>
+        </Menu>
+      )}
+    </>
+  ) : null;
+  const spotifyDisconnected =
+    spotifyStatus.state === 'ready' && spotifyStatus.auth.browserSignedIn && !spotifyStatus.auth.connected;
+  const spotifyControl = spotifyChip ?? (
+    <button
+      type="button"
+      className={spotifyBtn}
+      // Still signed in to Spotify, only disconnected in BitChord: connect
+      // again instead of opening Spotify's login window.
+      onClick={spotifyDisconnected ? () => spotifyConnect.mutate(true) : openSpotifySignIn}
+      title={spotifyDisconnected ? 'Connect Spotify' : 'Sign in to Spotify'}
+      disabled={spotifyChecking || spotifyConnect.isPending}
+    >
+      <SpotifyIcon size={16} />
+      <span className="truncate">{spotifyDisconnected ? 'Connect' : 'Spotify'}</span>
+    </button>
+  );
+  const googleButton = (
+    <a className={googleBtn} href={SIGN_IN_URL} target="_blank" rel="noreferrer" title="Sign in with Google">
+      <GoogleIcon size={16} />
+      <span className="truncate">Google</span>
+    </a>
+  );
+
   if (!auth.browserSignedIn) {
     return (
       <div className="flex w-full gap-2">
-        <a className={googleBtn} href={SIGN_IN_URL} target="_blank" rel="noreferrer">
-          <GoogleIcon size={16} />
-          <span className="truncate">Google</span>
-        </a>
-        {spotifySignedIn ? (
-          <a className={spotifyBtn} href="/settings/account">
-            <SpotifyIcon size={16} />
-            <span className="truncate">Spotify</span>
-          </a>
-        ) : (
-          <button type="button" className={spotifyBtn} onClick={signInSpotify}>
-            <SpotifyIcon size={16} />
-            <span className="truncate">Spotify</span>
-          </button>
-        )}
+        {googleButton}
+        {spotifyControl}
       </div>
     );
   }
   if (!auth.connected) {
     return (
-      <button className={pill} onClick={() => connect.mutate(true)} disabled={connect.isPending}>
-        Connect YouTube Music
-      </button>
+      <div className="flex w-full flex-col gap-1.5">
+        <button className={`${pill} w-full`} onClick={() => connect.mutate(true)} disabled={connect.isPending}>
+          Connect YouTube Music
+        </button>
+        <div className="flex w-full">{spotifyControl}</div>
+      </div>
     );
   }
   if (!auth.active) {
@@ -140,22 +211,22 @@ export function AccountButton() {
             <GoogleIcon size={16} />
             <span className="truncate">Google</span>
           </a>
-          <button type="button" className={spotifyBtn} onClick={signInSpotify}>
-            <SpotifyIcon size={16} />
-            <span className="truncate">Spotify</span>
-          </button>
+          {spotifyControl}
         </div>
       );
     }
     return (
-      <button
-        className={pill}
-        title={auth.problem ?? undefined}
-        onClick={() => refresh.mutate(undefined, { onSettled: (state) => setRetryFailed(!state?.active) })}
-        disabled={refresh.isPending}
-      >
-        {refresh.isPending ? 'Reading account…' : 'Retry YouTube Sign-In'}
-      </button>
+      <div className="flex w-full flex-col gap-1.5">
+        <button
+          className={`${pill} w-full`}
+          title={auth.problem ?? undefined}
+          onClick={() => refresh.mutate(undefined, { onSettled: (state) => setRetryFailed(!state?.active) })}
+          disabled={refresh.isPending}
+        >
+          {refresh.isPending ? 'Reading account…' : 'Retry YouTube Sign-In'}
+        </button>
+        <div className="flex w-full">{spotifyControl}</div>
+      </div>
     );
   }
   const active = auth.active;
@@ -163,17 +234,20 @@ export function AccountButton() {
 
   return (
     <>
-      <button
-        // Signed in: a 24px avatar and the name, opening the account menu.
-        className="flex w-full min-w-0 items-center gap-2 rounded-nav px-1 py-1.5 text-start type-body-reduced text-primary hover:bg-quinary aria-expanded:bg-quinary"
-        aria-haspopup="menu"
-        aria-expanded={anchor !== null}
-        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
-      >
-        <Avatar src={active.avatarUrl} name={active.name} size={24} />
-        <span className="min-w-0 flex-1 truncate">{active.name}</span>
-        {multiple && <ChevronsUpDown size={14} strokeWidth={2} className="flex-none text-secondary" />}
-      </button>
+      <div className="flex w-full min-w-0 flex-col gap-1.5">
+        <button
+          // Signed in: a 24px avatar and the name, opening the account menu.
+          className="flex w-full min-w-0 items-center gap-2 rounded-nav px-1 py-1.5 text-start type-body-reduced text-primary hover:bg-quinary aria-expanded:bg-quinary"
+          aria-haspopup="menu"
+          aria-expanded={anchor !== null}
+          onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+        >
+          <Avatar src={active.avatarUrl} name={active.name} size={24} />
+          <span className="min-w-0 flex-1 truncate">{active.name}</span>
+          {multiple && <ChevronsUpDown size={14} strokeWidth={2} className="flex-none text-secondary" />}
+        </button>
+        <div className="flex w-full">{spotifyControl}</div>
+      </div>
       {anchor && (
         <Menu anchor={anchor} placement="above-start" onClose={close} label="Account">
           {auth.accounts.map((account) => (
@@ -213,6 +287,16 @@ export function AccountButton() {
             }}
           >
             Disconnect from BitChord
+          </MenuItem>
+          <MenuItem
+            destructive
+            disabled={signOutYt.isPending}
+            onSelect={() => {
+              close();
+              signOutYt.mutate();
+            }}
+          >
+            Sign Out
           </MenuItem>
         </Menu>
       )}

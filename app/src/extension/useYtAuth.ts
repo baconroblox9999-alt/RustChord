@@ -140,3 +140,15 @@ export function useSetConnected() {
     onSuccess: adopt,
   });
 }
+
+/** Sign out of Google/YouTube completely on this device. */
+export function useSignOutYt() {
+  return useMutation({
+    mutationFn: async () => {
+      const extension = detected();
+      if (!extension) throw new Error('The extension is not installed');
+      return extension.bridge.call('yt.signOut', {});
+    },
+    onSuccess: adopt,
+  });
+}

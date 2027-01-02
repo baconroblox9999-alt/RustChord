@@ -34,8 +34,15 @@ reimplemented in Rust in `src-tauri`.
   and full-screen music videos, artist signatures/backdrops
 - Offline downloads with embedded tags, lyrics and artwork
 - Sleep timer, version switching, Lossless/Hi-Res/Dolby quality badges
-- **Spotify** integration — sign in with Spotify in an in-app window,
-  play your Spotify playlists and Liked Songs
+- **Spotify** integration - sign in with Spotify in an in-app window
+  and get a Spotify Home, Search, album and artist pages (Spotify-only
+  when that is your only account; YouTube Music stays primary with
+  Spotify shelves as a supplement when both are signed in). Playback
+  resolves Spotify tracks to playable YouTube Music matches
+- **Account menu** - click your Google or Spotify account chip for
+  **Disconnect from BitChord** (keeps the saved session for quick
+  reconnect) or **Sign Out** (fully removes the saved session, profile
+  and cookies for that service)
 - **Listen Together** — host or join a party and jam in sync with
   friends, on PC or phone (raw codes and invite links both accepted)
 - **BitChord Connect** — find phones running BitChord on your network
@@ -65,11 +72,11 @@ or sign in.
 ## Downloads
 
 See [Releases](../../releases):
-- `RustChord_1.12.0_x64-setup.exe` - per-user installer (no admin),
+- `RustChord_1.12.1_x64-setup.exe` - per-user installer (no admin),
   uninstalls from Windows Settings. Needs the WebView2 runtime
   (preinstalled on Windows 11; the setup downloads the bootstrapper
   on Windows 10 machines that lack it).
-- `RustChord-1.12.0-portable.zip` - just `RustChord.exe`, no install.
+- `RustChord-1.12.1-portable.zip` - just `RustChord.exe`, no install.
 
 > **Windows SmartScreen note:** builds are not code-signed yet (same
 > as the original BitChord PC app). On some machines Windows SmartScreen

@@ -1,5 +1,7 @@
 import { drainPlaylist, playlistCachedTracks } from '@/data/music/queries';
 import type { ArtistRef, MusicItem, Track } from '@/data/music/types';
+import { matchToYouTube } from '@/data/spotify/api';
+import type { SpotifyTrack } from '@bitchord/shared/bridge';
 import type { QueueSource } from '@/playback/queue/timeline';
 import { usePlayer } from '@/state/player';
 
@@ -56,6 +58,18 @@ export function toTrack(item: Track | MusicItem, fallbackArtwork?: string | null
 export function playTrack(item: Track | MusicItem, fallbackArtwork?: string | null, source?: QueueSource) {
   const track = toTrack(item, fallbackArtwork);
   usePlayer.getState().playTrack(track, source ?? { title: track.title, type: 'other' });
+}
+
+/**
+ * A Spotify track played through the app: resolved to its YouTube Music match
+ * first, since Spotify rows only stream from YouTube Music here. Resolves to
+ * whether a confident match was found and playback started.
+ */
+export async function playSpotifyTrack(track: SpotifyTrack, source: QueueSource = { title: track.title, type: 'search' }): Promise<boolean> {
+  const found = await matchToYouTube(track).catch(() => null);
+  if (!found) return false;
+  playTrack(found, null, source);
+  return true;
 }
 
 export interface ListContext {

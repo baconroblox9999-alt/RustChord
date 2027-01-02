@@ -118,6 +118,71 @@ export interface SpotifyPage<T> {
   raw: number;
 }
 
+/** A card from Spotify's own Home feed or search: a playlist, album, artist or track. */
+export interface SpotifyCard {
+  kind: 'playlist' | 'album' | 'artist' | 'track';
+  /** Spotify id (no `spotify:` prefix). */
+  id: string;
+  uri: string;
+  name: string;
+  /** Owner for a playlist, artists for an album, the artist for a track. */
+  subtitle: string | null;
+  imageUrl: string | null;
+  /** The track row, when `kind` is `track`. */
+  track: SpotifyTrack | null;
+}
+
+/** One shelf of Spotify's Home: Spotify's title and its square, circle or track cards. */
+export interface SpotifyHomeSection {
+  title: string;
+  subtitle: string | null;
+  layout: 'square' | 'circle' | 'tracks';
+  /** Everything Spotify has for the shelf; `items` holds the first page (10). */
+  total: number;
+  items: SpotifyCard[];
+}
+
+export interface SpotifyHome {
+  greeting: string | null;
+  sections: SpotifyHomeSection[];
+}
+
+/** Spotify's own search results (searchDesktop), before tracks are matched to YouTube Music. */
+export interface SpotifySearchData {
+  top: SpotifyCard | null;
+  tracks: SpotifyTrack[];
+  artists: SpotifyCard[];
+  albums: SpotifyCard[];
+  playlists: SpotifyCard[];
+}
+
+export interface SpotifyAlbumData {
+  id: string;
+  name: string;
+  artist: string;
+  albumType: string | null;
+  year: number | null;
+  imageUrl: string | null;
+  total: number;
+  tracks: SpotifyTrack[];
+}
+
+export interface SpotifyArtistData {
+  id: string;
+  name: string;
+  imageUrl: string | null;
+  topTracks: SpotifyTrack[];
+  releases: SpotifyCard[];
+}
+
+/** A tile of Spotify's "Browse all" grid on the search page. */
+export interface SpotifyBrowseCategory {
+  id: string;
+  name: string;
+  imageUrl: string | null;
+  color: string | null;
+}
+
 /** Discord rich presence (prompt §7.2), when the build includes it. */
 export interface DiscordState {
   /** This build can publish a presence at all (the DISCORD_PRESENCE flag). */
@@ -156,6 +221,13 @@ export interface DiscordNowPlaying {
   positionMs: number;
   durationMs: number;
   playbackRate: number;
+  /**
+   * The measured audio-quality line, when the stream is a premium format:
+   * "Hi-Res Lossless · FLAC · 4608 kbps · 24-bit · 96 kHz · Stereo".
+   * Built by the page (DiscordAudioQuality.kt's equivalent), never by the
+   * extension, and null for ordinary lossy streams.
+   */
+  audioQuality: string | null;
 }
 
 /** An addon request (desktop only). `auth` sends BitChord's token and proof (addon auth). */
@@ -213,6 +285,8 @@ export interface BridgeMethods {
   'yt.authState': { params: { refresh?: boolean }; result: YtAuthState };
   'yt.selectChannel': { params: { channelId: string }; result: YtAuthState };
   'yt.setConnected': { params: { connected: boolean }; result: YtAuthState };
+  /** Signs out of Google/YouTube completely on this device. */
+  'yt.signOut': { params: Record<string, never>; result: YtAuthState };
   /**
    * An addon request, made by the desktop app's main process: no CORS, no
    * cookies, and BitChord's auth headers when `auth` is set or the addon asks
@@ -234,6 +308,8 @@ export interface BridgeMethods {
   /** `refresh` drops the cached tokens and asks Spotify again. */
   'spotify.authState': { params: { refresh?: boolean }; result: SpotifyAuthState };
   'spotify.setConnected': { params: { connected: boolean }; result: SpotifyAuthState };
+  /** Signs out of Spotify completely on this device. */
+  'spotify.signOut': { params: Record<string, never>; result: SpotifyAuthState };
   /** Opens Spotify's sign-in in a tab; the state event follows once `sp_dc` arrives. */
   'spotify.signIn': { params: Record<string, never>; result: Record<string, never> };
   /** The library's playlists, 50 at a time; Liked Songs leads the first page. */
@@ -245,6 +321,16 @@ export interface BridgeMethods {
     result: { name: string; owner: string | null; imageUrl: string | null; total: number };
   };
   'spotify.searchTracks': { params: { query: string }; result: SpotifyTrack[] };
+  /** Spotify's music Home feed (`music-chip`): localized shelves of playlists, albums, artists and tracks. */
+  'spotify.home': { params: { timeZone?: string }; result: SpotifyHome };
+  /** Spotify's own search: top result, songs, artists, albums and playlists. */
+  'spotify.search': { params: { query: string }; result: SpotifySearchData };
+  /** One Spotify album and its tracks. */
+  'spotify.album': { params: { albumId: string }; result: SpotifyAlbumData };
+  /** One Spotify artist: avatar, top songs and releases. */
+  'spotify.artist': { params: { artistId: string }; result: SpotifyArtistData };
+  /** Spotify's "Browse all" categories, for the search landing page. */
+  'spotify.browseAll': { params: Record<string, never>; result: SpotifyBrowseCategory[] };
   /** The track's looping canvas video, or null when it has none. */
   'spotify.canvas': { params: { trackId: string }; result: { url: string | null } };
   'discord.state': { params: Record<string, never>; result: DiscordState };

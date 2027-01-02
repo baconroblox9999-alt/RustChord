@@ -155,6 +155,105 @@ pub(crate) fn load_session(app: &AppHandle, file: &str) -> Option<String> {
     None
 }
 
+pub(crate) fn clear_session(app: &AppHandle, file: &str) {
+    let _ = fs::remove_file(data_dir(app).join(file));
+}
+
+/// Forget a signed-out service in the embedded browser as well: its login
+/// window shares the main WebView2 profile, so its cookies have to go too or
+/// the next sign-in would silently pick the old account back up. `sites`
+/// are domain labels ("google" covers google.com, google.com.vn and
+/// accounts.google.com alike).
+///
+/// Uses WebView2's own cookie manager rather than Tauri's `delete_cookie`:
+/// the `cookie` crate strips the leading dot from `Domain`, so Tauri rebuilds
+/// `.google.com` cookies as host-only `google.com` ones and `DeleteCookie`
+/// silently fails to match them. The COM cookie list still carries the real
+/// domain, so deleting those exact objects removes both regular and
+/// partitioned cookies.
+#[cfg(windows)]
+pub(crate) fn clear_webview_cookies(app: &AppHandle, sites: &[&str]) {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_2, ICoreWebView2Cookie, ICoreWebView2CookieList, ICoreWebView2GetCookiesCompletedHandler,
+    };
+    use webview2_com::GetCookiesCompletedHandler;
+    use windows_core::{Interface, PCWSTR, PWSTR};
+
+    let Some(win) = app.get_webview_window("main") else { return };
+    let wv: &tauri::Webview = win.as_ref();
+    let sites: Vec<String> = sites.iter().map(|s| s.to_ascii_lowercase()).collect();
+    let (tx, rx) = mpsc::channel::<usize>();
+
+    let dispatched = wv.with_webview(move |platform| {
+        let done = tx.clone();
+        unsafe {
+            let started = (|| -> windows_core::Result<()> {
+                let core = platform.controller().CoreWebView2()?;
+                let core2: ICoreWebView2_2 = core.cast()?;
+                let manager = core2.CookieManager()?;
+                let manager_for_cb = manager.clone();
+                let sites_for_cb = sites.clone();
+                let done_for_cb = done.clone();
+                let handler: ICoreWebView2GetCookiesCompletedHandler =
+                    GetCookiesCompletedHandler::create(Box::new(
+                        move |error_code: windows_core::Result<()>,
+                              cookies: Option<ICoreWebView2CookieList>|
+                              -> windows_core::Result<()> {
+                            let mut removed = 0usize;
+                            if error_code.is_ok() {
+                                if let Some(list) = cookies {
+                                    let mut count = 0u32;
+                                    if list.Count(&mut count).is_ok() {
+                                        for i in 0..count {
+                                            if let Ok(cookie) = list.GetValueAtIndex(i) {
+                                                if cookie_matches_sites(&cookie, &sites_for_cb)
+                                                    && manager_for_cb.DeleteCookie(&cookie).is_ok()
+                                                {
+                                                    removed += 1;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            let _ = done_for_cb.send(removed);
+                            Ok(())
+                        },
+                    ));
+                manager.GetCookies(PCWSTR::null(), &handler)?;
+                Ok(())
+            })();
+            if started.is_err() {
+                let _ = done.send(0);
+            }
+        }
+    });
+    if dispatched.is_ok() {
+        let _ = rx.recv_timeout(Duration::from_secs(10));
+    }
+
+    unsafe fn cookie_matches_sites(cookie: &ICoreWebView2Cookie, sites: &[String]) -> bool {
+        let mut raw = PWSTR::null();
+        if cookie.Domain(&mut raw).is_err() || raw.is_null() {
+            return false;
+        }
+        let mut len = 0usize;
+        while *raw.0.add(len) != 0 {
+            len += 1;
+        }
+        let domain = String::from_utf16_lossy(std::slice::from_raw_parts(raw.0, len)).to_ascii_lowercase();
+        domain
+            .trim_start_matches('.')
+            .split('.')
+            .any(|part| sites.iter().any(|site| part.eq_ignore_ascii_case(site)))
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn clear_webview_cookies(_app: &AppHandle, _sites: &[&str]) {}
+
 pub(crate) fn cookie_value(header: &str, name: &str) -> Option<String> {
     for part in header.split(';') {
         let mut kv = part.trim().splitn(2, '=');
@@ -994,6 +1093,33 @@ async fn bridge_call(app: AppHandle, request: Value) -> Value {
                 write_json_file(&path, &cfg);
                 Ok(yt_auth_state(&app))
             }
+            "yt.signOut" => {
+                // Full sign-out: drop the cached session, the stored profile
+                // and Google's cookies in the shared WebView2 profile, so the
+                // next Google sign-in asks for an account again.
+                if let Some(win) = app.get_webview_window("yt-login") {
+                    let _ = win.close();
+                }
+                clear_session(&app, "session.dat");
+                let path = store_path(&app, "config.json");
+                let mut cfg = read_json_file(&path);
+                if let Some(o) = cfg.as_object_mut() {
+                    o.insert("yt_connected".into(), Value::Bool(true));
+                    o.remove("yt_accounts");
+                    o.remove("yt_active_channel_id");
+                    o.remove("google_account_name");
+                    o.remove("google_account_email");
+                    o.remove("google_avatar_url");
+                }
+                write_json_file(&path, &cfg);
+                clear_webview_cookies(
+                    &app,
+                    &["google", "youtube", "googleusercontent", "gstatic", "ggpht"],
+                );
+                let state = yt_auth_state(&app);
+                let _ = app.emit("bridge-event", json!({ "event": "yt.authState", "data": state }));
+                Ok(state)
+            }
             "addon.fetch" => {
                 let mut r = do_http(&app, &params, false)
                     .await
@@ -1072,6 +1198,7 @@ async fn bridge_call(app: AppHandle, request: Value) -> Value {
                 let on = params.get("connected").and_then(|v| v.as_bool()).unwrap_or(false);
                 Ok(rich::spotify_set_connected(&app, on).await)
             }
+            "spotify.signOut" => Ok(rich::spotify_sign_out(&app).await),
             "spotify.signIn" => {
                 rich::spotify_sign_in_start(app.clone());
                 Ok(json!({}))
@@ -1093,6 +1220,19 @@ async fn bridge_call(app: AppHandle, request: Value) -> Value {
             "spotify.searchTracks" => {
                 rich::spotify_search_tracks(&app, params.get("query").and_then(|v| v.as_str()).unwrap_or("")).await
             }
+            "spotify.home" => {
+                rich::spotify_home(&app, params.get("timeZone").and_then(|v| v.as_str()).unwrap_or("")).await
+            }
+            "spotify.search" => {
+                rich::spotify_search(&app, params.get("query").and_then(|v| v.as_str()).unwrap_or("")).await
+            }
+            "spotify.album" => {
+                rich::spotify_album(&app, params.get("albumId").and_then(|v| v.as_str()).unwrap_or("")).await
+            }
+            "spotify.artist" => {
+                rich::spotify_artist(&app, params.get("artistId").and_then(|v| v.as_str()).unwrap_or("")).await
+            }
+            "spotify.browseAll" => rich::spotify_browse_all(&app).await,
             "spotify.canvas" => {
                 rich::spotify_canvas(&app, params.get("trackId").and_then(|v| v.as_str()).unwrap_or("")).await
             }

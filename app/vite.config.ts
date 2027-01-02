@@ -27,7 +27,11 @@ function requirePartyServer(mode: string): void {
 export default defineConfig(({ command, mode }) => {
   if (command === 'build') requirePartyServer(mode);
   return {
-    base: './',
+    // Absolute root base: the desktop shell serves the app from
+    // http://tauri.localhost/, and relative "./assets/…" URLs resolved against
+    // nested routes such as /spotify/album/:id would request
+    // /spotify/album/assets/… and get index.html back instead of the script.
+    base: '/',
     plugins: [react(), tailwindcss()],
     define: {
       DEV_EXTENSION_ID: JSON.stringify(devExtensionId()),

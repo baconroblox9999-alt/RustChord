@@ -4,7 +4,19 @@
  * a YouTube.js node directly.
  */
 
-export type ItemKind = 'song' | 'video' | 'album' | 'playlist' | 'spotify-playlist' | 'artist' | 'episode' | 'podcast' | 'unknown';
+export type ItemKind =
+  | 'song'
+  | 'video'
+  | 'album'
+  | 'playlist'
+  | 'spotify-playlist'
+  | 'spotify-album'
+  | 'spotify-artist'
+  | 'spotify-category'
+  | 'artist'
+  | 'episode'
+  | 'podcast'
+  | 'unknown';
 
 export interface ArtistRef {
   name: string;

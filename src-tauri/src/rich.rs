@@ -874,6 +874,11 @@ fn spotify_hashes_known() -> HashMap<String, String> {
         ("fetchLibraryTracks".into(), "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240".into()),
         ("canvas".into(), "575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f".into()),
         ("searchTracks".into(), "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751".into()),
+        ("searchDesktop".into(), "dd4baf2c2759133c5422531bda654eadd8363589991778e0496abb8b9d9a40bc".into()),
+        ("browseAll".into(), "dbd8b55e09a58afc52eab438bc228ba28fd72ac2f2148c6c26354980e4579001".into()),
+        ("home".into(), "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b".into()),
+        ("getAlbum".into(), "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f".into()),
+        ("queryArtistOverview".into(), "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7".into()),
         ("profileAttributes".into(), "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0".into()),
     ])
 }
@@ -1051,6 +1056,40 @@ async fn spotify_text(app: &AppHandle, url: &str) -> Option<String> {
     }
 }
 
+fn spotify_cover_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Library entries for radio, editorial and seed playlists carry no image;
+/// Spotify's public oEmbed endpoint returns the cover the web player shows.
+async fn spotify_oembed_cover(app: &AppHandle, playlist_id: &str) -> Option<String> {
+    if playlist_id.is_empty() || playlist_id == SPOTIFY_LIKED_ID {
+        return None;
+    }
+    if let Some(hit) = spotify_cover_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(playlist_id)
+        .cloned()
+    {
+        return hit;
+    }
+    let url = format!("{SPOTIFY_WEB_PLAYER}/oembed?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F{playlist_id}");
+    let cover = spotify_text(app, &url)
+        .await
+        .and_then(|body| serde_json::from_str::<Value>(&body).ok())
+        .and_then(|v| v.get("thumbnail_url").and_then(|t| t.as_str()).map(|s| s.to_string()))
+        .filter(|u| u.starts_with("https://"));
+    if let Some(found) = &cover {
+        spotify_cover_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(playlist_id.to_string(), Some(found.clone()));
+    }
+    cover
+}
+
 async fn read_web_player(app: &AppHandle) -> WebPlayerInfo {
     let html = spotify_text(app, &format!("{SPOTIFY_WEB_PLAYER}/")).await.unwrap_or_default();
     let mut client_version = String::new();
@@ -1151,7 +1190,19 @@ async fn read_web_player(app: &AppHandle) -> WebPlayerInfo {
     }
     let secret = secrets_in(&bundle).into_iter().next();
     let known = spotify_hashes_known();
-    let ops = ["libraryV3", "fetchPlaylist", "fetchLibraryTracks", "canvas", "searchTracks", "profileAttributes"];
+    let ops = [
+        "libraryV3",
+        "fetchPlaylist",
+        "fetchLibraryTracks",
+        "canvas",
+        "searchTracks",
+        "searchDesktop",
+        "home",
+        "getAlbum",
+        "queryArtistOverview",
+        "browseAll",
+        "profileAttributes",
+    ];
     let mut hashes = HashMap::new();
     let mut complete = secret.is_some() && !client_version.is_empty();
     for op in ops {
@@ -1253,18 +1304,34 @@ fn sp_unauth(msg: &str) -> (String, String) {
     ("unauthenticated".to_string(), msg.to_string())
 }
 
+fn cached_spotify_access(dc: &str) -> Option<SpotifyAccess> {
+    let cache = spotify_access_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let a = cache.as_ref()?;
+    if a.sp_dc == dc && now_ms() < a.expires_at_ms - 30_000 {
+        Some(a.clone())
+    } else {
+        None
+    }
+}
+
+/// One token mint at a time: Home, Search and Browse-all all start together on
+/// app launch and share the single minted token instead of racing each other.
+fn spotify_mint_lock() -> &'static tokio::sync::Mutex<()> {
+    static MINT: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    MINT.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 async fn spotify_access_token(app: &AppHandle) -> Result<SpotifyAccess, (String, String)> {
     let dc = spotify_dc(app).ok_or_else(|| sp_unauth("Not signed in to Spotify in this window"))?;
     if !spotify_connected_pref(app) {
         return Err(sp_unauth("Spotify is disconnected"));
     }
-    {
-        let cache = spotify_access_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(a) = cache.as_ref() {
-            if a.sp_dc == dc && now_ms() < a.expires_at_ms - 30_000 {
-                return Ok(a.clone());
-            }
-        }
+    if let Some(a) = cached_spotify_access(&dc) {
+        return Ok(a);
+    }
+    let _mint = spotify_mint_lock().lock().await;
+    if let Some(a) = cached_spotify_access(&dc) {
+        return Ok(a);
     }
     if now_ms() < *spotify_retry_after().lock().unwrap_or_else(|e| e.into_inner()) {
         return Err(sp_unauth("Spotify would not mint a token; trying again shortly"));
@@ -1311,7 +1378,9 @@ async fn spotify_access_token(app: &AppHandle) -> Result<SpotifyAccess, (String,
             break;
         }
     }
-    *spotify_retry_after().lock().unwrap_or_else(|e| e.into_inner()) = now_ms() + 60_000;
+    // A short cool-down only: a transient miss (or a TOTP version rollover)
+    // should clear on the next Try Again instead of locking Spotify out for a minute.
+    *spotify_retry_after().lock().unwrap_or_else(|e| e.into_inner()) = now_ms() + 5_000;
     Err(("internal".to_string(), "Spotify would not mint a token".to_string()))
 }
 
@@ -1752,6 +1821,33 @@ pub async fn spotify_set_connected(app: &AppHandle, connected: bool) -> Value {
     spotify_auth_state(app, false).await
 }
 
+/// Full Spotify sign-out: forget the stored `sp_dc` session, the cached
+/// profile and Spotify's cookies in the shared WebView2 profile, so the next
+/// sign-in genuinely asks for an account instead of reusing the old one.
+pub async fn spotify_sign_out(app: &AppHandle) -> Value {
+    if let Some(win) = app.get_webview_window("spotify-login") {
+        let _ = win.close();
+    }
+    crate::clear_session(app, "spotify-session.dat");
+    crate::clear_webview_cookies(app, &["spotify", "spotifycdn", "scdn"]);
+    let path = store_path(app, "config.json");
+    let mut cfg = read_json_file(&path);
+    if let Some(o) = cfg.as_object_mut() {
+        o.insert("spotify_connected".into(), Value::Bool(true));
+        o.remove("spotify_profile_name");
+        o.remove("spotify_profile_avatar");
+    }
+    write_json_file(&path, &cfg);
+    spotify_invalidate();
+    *spotify_retry_after().lock().unwrap_or_else(|e| e.into_inner()) = 0;
+    let state = spotify_auth_state(app, false).await;
+    let _ = app.emit(
+        "bridge-event",
+        json!({ "event": "spotify.authState", "data": state }),
+    );
+    state
+}
+
 pub fn spotify_sign_in_start(app: AppHandle) {
     tokio::spawn(async move {
         let _ = spotify_signin_window(app).await;
@@ -1814,6 +1910,34 @@ pub async fn spotify_playlists(app: &AppHandle, offset: i64) -> Result<Value, (S
     )
     .await?;
     let mut page = parse_playlist_page(&root)?;
+    if let Some(items) = page.get_mut("items").and_then(|v| v.as_array_mut()) {
+        let missing: Vec<(usize, String)> = items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                let has_image = item.get("imageUrl").map(|v| !v.is_null()).unwrap_or(false);
+                if has_image {
+                    return None;
+                }
+                item.get("id")
+                    .and_then(|v| v.as_str())
+                    .map(|id| (i, id.to_string()))
+            })
+            .collect();
+        if !missing.is_empty() {
+            let covers = futures_util::future::join_all(
+                missing.iter().map(|(_, id)| spotify_oembed_cover(app, id)),
+            )
+            .await;
+            for ((i, _), cover) in missing.into_iter().zip(covers) {
+                if let Some(url) = cover {
+                    if let Some(obj) = items[i].as_object_mut() {
+                        obj.insert("imageUrl".into(), Value::String(url));
+                    }
+                }
+            }
+        }
+    }
     if offset == 0 {
         if let Some(items) = page.get_mut("items").and_then(|v| v.as_array_mut()) {
             items.insert(
@@ -1861,15 +1985,20 @@ pub async fn spotify_playlist_info(app: &AppHandle, playlist_id: &str) -> Result
     )
     .await?;
     let playlist = jpath(&root, &["data", "playlistV2"]);
+    let image = playlist.and_then(|p| {
+        jpath(p, &["images", "items"])
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|first| img_largest(jpath(first, &["sources"])))
+    });
+    let image_url = match image {
+        Some(url) => Some(url),
+        None => spotify_oembed_cover(app, playlist_id).await,
+    };
     Ok(json!({
         "name": playlist.and_then(|p| jstr(jpath(p, &["name"]))).unwrap_or_else(|| "Playlist".to_string()),
         "owner": playlist.and_then(|p| jpath(p, &["ownerV2", "data", "name"])).and_then(|v| v.as_str()).map(|s| s.to_string()),
-        "imageUrl": playlist.and_then(|p| {
-            jpath(p, &["images", "items"])
-                .and_then(|v| v.as_array())
-                .and_then(|a| a.first())
-                .and_then(|first| img_largest(jpath(first, &["sources"])))
-        }),
+        "imageUrl": image_url,
         "total": playlist.and_then(|p| jnum(jpath(p, &["content", "totalCount"]))).unwrap_or(0),
     }))
 }
@@ -1890,6 +2019,439 @@ pub async fn spotify_search_tracks(app: &AppHandle, query: &str) -> Result<Value
     )
     .await?;
     Ok(parse_search_tracks(&root))
+}
+
+// ---- Home / search / album / artist / browse (Spotify web-player surface) ----
+
+fn spotify_uri_id(uri: &str) -> String {
+    uri.rsplit(':').next().unwrap_or(uri).to_string()
+}
+
+/// One album/playlist/artist/track card, whichever wrapper Spotify put around it.
+fn spotify_wrapper_item(wrapper: &Value) -> Option<Value> {
+    let typename = jstr(jpath(wrapper, &["__typename"]))?;
+    let data = wrapper.get("data")?;
+    let uri = jstr(jpath(data, &["uri"])).or_else(|| jstr(jpath(wrapper, &["uri"])));
+    let uri = uri?;
+    let lower = typename.to_lowercase();
+    if lower.starts_with("playlist") {
+        let name = jstr(jpath(data, &["name"]))?.trim().to_string();
+        if name.is_empty() {
+            return None;
+        }
+        let image = jpath(data, &["images", "items"])
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|first| img_sized(jpath(first, &["sources"]), 300));
+        let owner = jstr(jpath(data, &["ownerV2", "data", "name"]));
+        Some(json!({
+            "kind": "playlist",
+            "id": spotify_uri_id(&uri),
+            "uri": uri,
+            "name": name,
+            "subtitle": owner,
+            "imageUrl": image,
+            "track": Value::Null,
+        }))
+    } else if lower.starts_with("album") {
+        let name = jstr(jpath(data, &["name"]))?.trim().to_string();
+        if name.is_empty() {
+            return None;
+        }
+        Some(json!({
+            "kind": "album",
+            "id": spotify_uri_id(&uri),
+            "uri": uri,
+            "name": name,
+            "subtitle": spotify_artists_of(data),
+            "imageUrl": img_sized(jpath(data, &["coverArt", "sources"]), 300),
+            "track": Value::Null,
+        }))
+    } else if lower.starts_with("artist") {
+        let name = jstr(jpath(data, &["profile", "name"]))?.trim().to_string();
+        if name.is_empty() {
+            return None;
+        }
+        let image = img_sized(jpath(data, &["visuals", "avatarImage", "sources"]), 300)
+            .or_else(|| img_sized(jpath(data, &["visualIdentity", "squareCoverImage", "sources"]), 300));
+        Some(json!({
+            "kind": "artist",
+            "id": spotify_uri_id(&uri),
+            "uri": uri,
+            "name": name,
+            "subtitle": "Artist",
+            "imageUrl": image,
+            "track": Value::Null,
+        }))
+    } else if lower.starts_with("track") {
+        let track = spotify_track_of(data, Some(&uri))?;
+        Some(json!({
+            "kind": "track",
+            "id": track.get("id").cloned().unwrap_or(Value::Null),
+            "uri": uri,
+            "name": track.get("title").cloned().unwrap_or(Value::Null),
+            "subtitle": track.get("artist").cloned().unwrap_or(Value::Null),
+            "imageUrl": track.get("imageUrl").cloned().unwrap_or(Value::Null),
+            "track": track,
+        }))
+    } else {
+        None
+    }
+}
+
+fn spotify_wrapper_of(entry: &Value) -> Option<&Value> {
+    if let Some(item) = entry.get("item") {
+        if item.get("data").is_some() {
+            return Some(item);
+        }
+    }
+    if entry.get("data").is_some() {
+        return Some(entry);
+    }
+    None
+}
+
+fn parse_spotify_home(root: &Value) -> Value {
+    let home = jpath(root, &["data", "home"]);
+    let greeting = home
+        .and_then(|h| jstr(jpath(h, &["greeting", "transformedLabel"])))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let raw_sections = jpath(root, &["data", "home", "sectionContainer", "sections", "items"])
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut sections = Vec::new();
+    for section in &raw_sections {
+        let Some(title) = jpath(section, &["data", "title", "transformedLabel"])
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let subtitle = jpath(section, &["data", "subtitle", "transformedLabel"])
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let raw_items = section
+            .get("sectionItems")
+            .and_then(|si| si.get("items"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut items = Vec::new();
+        let mut track_count = 0usize;
+        let mut artist_count = 0usize;
+        for entry in &raw_items {
+            let Some(content) = entry.get("content") else { continue };
+            let Some(item) = spotify_wrapper_item(content) else { continue };
+            match item.get("kind").and_then(|k| k.as_str()) {
+                Some("track") => track_count += 1,
+                Some("artist") => artist_count += 1,
+                _ => {}
+            }
+            items.push(item);
+        }
+        if items.is_empty() {
+            continue;
+        }
+        let layout = if track_count == items.len() {
+            "tracks"
+        } else if artist_count * 2 >= items.len() {
+            "circle"
+        } else {
+            "square"
+        };
+        let total = section
+            .get("sectionItems")
+            .and_then(|si| si.get("totalCount"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(items.len() as i64);
+        sections.push(json!({
+            "title": title,
+            "subtitle": subtitle,
+            "layout": layout,
+            "total": total,
+            "items": items,
+        }));
+    }
+    json!({ "greeting": greeting, "sections": sections })
+}
+
+fn parse_spotify_search(root: &Value) -> Value {
+    let s = jpath(root, &["data", "searchV2"]);
+    let mut top = Value::Null;
+    if let Some(entries) = s
+        .and_then(|v| jpath(v, &["topResultsV2", "itemsV2"]))
+        .and_then(|v| v.as_array())
+    {
+        for entry in entries {
+            let wrapper = entry.get("item").unwrap_or(entry);
+            if let Some(item) = spotify_wrapper_item(wrapper) {
+                let kind = item.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+                if matches!(kind, "track" | "artist" | "album" | "playlist") {
+                    top = item;
+                    break;
+                }
+            }
+        }
+    }
+    let collect = |keys: &[&str]| -> Vec<Value> {
+        let Some(entries) = s.and_then(|v| jpath(v, keys)).and_then(|v| v.get("items")).and_then(|v| v.as_array()) else {
+            return Vec::new();
+        };
+        entries
+            .iter()
+            .filter_map(|entry| spotify_wrapper_of(entry).and_then(spotify_wrapper_item))
+            .collect()
+    };
+    let tracks: Vec<Value> = s
+        .and_then(|v| jpath(v, &["tracksV2", "items"]))
+        .and_then(|v| v.as_array())
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    let data = jpath(entry, &["item", "data"])?;
+                    let uri = jstr(jpath(entry, &["item", "data", "uri"]))?;
+                    spotify_track_of(data, Some(&uri))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "top": top,
+        "tracks": tracks,
+        "artists": collect(&["artists"]),
+        "albums": collect(&["albumsV2"]),
+        "playlists": collect(&["playlists"]),
+    })
+}
+
+pub async fn spotify_home(app: &AppHandle, time_zone: &str) -> Result<Value, (String, String)> {
+    let tz = if time_zone.trim().is_empty() { "UTC" } else { time_zone.trim() };
+    let root = spotify_gql(
+        app,
+        "home",
+        json!({
+            "includeHomeChapterVideoCards": false,
+            "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER",
+            "timeZone": tz,
+            "sp_t": "",
+            "facet": "music-chip",
+            "sectionItemsLimit": 10,
+            "includeEpisodeContentRatingsV2": false,
+        }),
+    )
+    .await?;
+    Ok(parse_spotify_home(&root))
+}
+
+pub async fn spotify_search(app: &AppHandle, query: &str) -> Result<Value, (String, String)> {
+    let root = spotify_gql(
+        app,
+        "searchDesktop",
+        json!({
+            "searchTerm": query,
+            "offset": 0,
+            "limit": 10,
+            "numberOfTopResults": 5,
+            "includeAudiobooks": false,
+            "includePreReleases": false,
+            "includeAuthors": false,
+            "includeAlbumPreReleases": false,
+            "includeArtistHasConcertsField": false,
+            "includeLocalConcertsField": false,
+            "includeEpisodeContentRatingsV2": false,
+        }),
+    )
+    .await?;
+    Ok(parse_spotify_search(&root))
+}
+
+fn album_release_item(data: &Value, artist: &str) -> Option<Value> {
+    let name = jstr(jpath(data, &["name"]))?.trim().to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let uri = jstr(jpath(data, &["uri"]))
+        .or_else(|| jstr(jpath(data, &["id"])).map(|id| format!("spotify:album:{id}")))?;
+    let year = jnum(jpath(data, &["date", "year"]));
+    Some(json!({
+        "kind": "album",
+        "id": spotify_uri_id(&uri),
+        "uri": uri,
+        "name": name,
+        "subtitle": if artist.is_empty() { Value::Null } else { json!(artist) },
+        "imageUrl": img_sized(jpath(data, &["coverArt", "sources"]), 300),
+        "track": Value::Null,
+        "year": year,
+    }))
+}
+
+pub async fn spotify_album(app: &AppHandle, album_id: &str) -> Result<Value, (String, String)> {
+    let root = spotify_gql(
+        app,
+        "getAlbum",
+        json!({ "uri": format!("spotify:album:{album_id}"), "locale": "", "offset": 0, "limit": 50 }),
+    )
+    .await?;
+    let al = jpath(&root, &["data", "albumUnion"]).ok_or_else(|| sp_internal("Spotify album response was empty"))?;
+    let name = jstr(jpath(al, &["name"])).unwrap_or_default();
+    let cover = img_sized(jpath(al, &["coverArt", "sources"]), 640);
+    let artist = spotify_artists_of(al);
+    let year = jpath(al, &["date", "isoString"])
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.get(0..4))
+        .and_then(|s| s.parse::<i64>().ok())
+        .or_else(|| jnum(jpath(al, &["date", "year"])));
+    let album_type = jstr(jpath(al, &["type"])).or_else(|| jstr(jpath(al, &["albumType"])));
+    let raw = jpath(al, &["tracksV2", "items"])
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut tracks = Vec::new();
+    for entry in &raw {
+        let Some(tr) = entry.get("track") else { continue };
+        let Some(uri) = jstr(jpath(tr, &["uri"])) else { continue };
+        let Some(title) = jstr(jpath(tr, &["name"])) else { continue };
+        if title.trim().is_empty() {
+            continue;
+        }
+        tracks.push(json!({
+            "id": spotify_uri_id(&uri),
+            "title": title.trim(),
+            "artist": spotify_artists_of(tr),
+            "album": name,
+            "durationMs": jnum(jpath(tr, &["duration", "totalMilliseconds"])).unwrap_or(0),
+            "imageUrl": cover,
+        }));
+    }
+    let total = jnum(jpath(al, &["tracksV2", "totalCount"])).unwrap_or(raw.len() as i64);
+    Ok(json!({
+        "id": album_id,
+        "name": name,
+        "artist": artist,
+        "albumType": album_type,
+        "year": year,
+        "imageUrl": cover,
+        "total": total,
+        "tracks": tracks,
+    }))
+}
+
+pub async fn spotify_artist(app: &AppHandle, artist_id: &str) -> Result<Value, (String, String)> {
+    let root = spotify_gql(
+        app,
+        "queryArtistOverview",
+        json!({ "uri": format!("spotify:artist:{artist_id}"), "locale": "", "includePrerelease": true }),
+    )
+    .await?;
+    let ar = jpath(&root, &["data", "artistUnion"]).ok_or_else(|| sp_internal("Spotify artist response was empty"))?;
+    let name = jstr(jpath(ar, &["profile", "name"])).unwrap_or_default();
+    let image = img_sized(jpath(ar, &["visuals", "avatarImage", "sources"]), 640);
+    let top_raw = jpath(ar, &["discography", "topTracks", "items"])
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut top_tracks = Vec::new();
+    for entry in &top_raw {
+        let Some(tr) = entry.get("track") else { continue };
+        let Some(uri) = jstr(jpath(tr, &["uri"])) else { continue };
+        if let Some(track) = spotify_track_of(tr, Some(&uri)) {
+            top_tracks.push(track);
+        }
+    }
+    let mut releases: Vec<Value> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut push_release = |data: &Value, fallback_artist: &str, releases: &mut Vec<Value>| {
+        let artist = {
+            let a = spotify_artists_of(data);
+            if a.is_empty() { fallback_artist.to_string() } else { a }
+        };
+        if let Some(item) = album_release_item(data, &artist) {
+            if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+                if seen.insert(id.to_string()) {
+                    releases.push(item);
+                }
+            }
+        }
+    };
+    if let Some(pop) = jpath(ar, &["discography", "popularReleasesAlbums", "items"]).and_then(|v| v.as_array()) {
+        for data in pop {
+            push_release(data, &name, &mut releases);
+        }
+    }
+    for key in ["albums", "singles"] {
+        if let Some(groups) = jpath(ar, &["discography", key, "items"]).and_then(|v| v.as_array()) {
+            for group in groups {
+                if let Some(list) = jpath(group, &["releases", "items"]).and_then(|v| v.as_array()) {
+                    for data in list {
+                        push_release(data, &name, &mut releases);
+                    }
+                }
+            }
+        }
+    }
+    releases.truncate(30);
+    Ok(json!({
+        "id": artist_id,
+        "name": name,
+        "imageUrl": image,
+        "topTracks": top_tracks,
+        "releases": releases,
+    }))
+}
+
+pub async fn spotify_browse_all(app: &AppHandle) -> Result<Value, (String, String)> {
+    let root = spotify_gql(
+        app,
+        "browseAll",
+        json!({
+            "pagePagination": { "offset": 0, "limit": 10 },
+            "sectionPagination": { "offset": 0, "limit": 99 },
+            "browseEndUserIntegration": "INTEGRATION_WEB_PLAYER",
+        }),
+    )
+    .await?;
+    let sections = jpath(&root, &["data", "browseStart", "sections", "items"])
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for section in &sections {
+        let raw_items = section
+            .get("sectionItems")
+            .and_then(|si| si.get("items"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        for entry in &raw_items {
+            let Some(content) = entry.get("content") else { continue };
+            let typename = jstr(jpath(content, &["__typename"])).unwrap_or_default().to_lowercase();
+            if !typename.contains("browse") {
+                continue;
+            }
+            let Some(card) = jpath(content, &["data", "data", "cardRepresentation"]) else { continue };
+            let Some(title) = jstr(jpath(card, &["title", "transformedLabel"])) else { continue };
+            let title = title.trim().to_string();
+            if title.is_empty() || !seen.insert(title.to_lowercase()) {
+                continue;
+            }
+            let uri = jstr(jpath(entry, &["uri"])).unwrap_or_default();
+            let color = jstr(jpath(card, &["backgroundColor", "hex"]));
+            let image = img_sized(jpath(card, &["artwork", "sources"]), 300);
+            out.push(json!({
+                "id": spotify_uri_id(&uri),
+                "name": title,
+                "imageUrl": image,
+                "color": color,
+            }));
+        }
+    }
+    Ok(Value::Array(out))
 }
 
 pub async fn spotify_canvas(app: &AppHandle, track_id: &str) -> Result<Value, (String, String)> {

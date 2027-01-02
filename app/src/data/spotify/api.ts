@@ -1,4 +1,12 @@
-import type { SpotifyPlaylist, SpotifyTrack } from '@bitchord/shared/bridge';
+import type {
+  SpotifyAlbumData,
+  SpotifyArtistData,
+  SpotifyBrowseCategory,
+  SpotifyHome,
+  SpotifyPlaylist,
+  SpotifySearchData,
+  SpotifyTrack,
+} from '@bitchord/shared/bridge';
 import { best, type MatchCandidate } from '@/data/match/trackMatcher';
 import { searchSongs } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
@@ -32,6 +40,47 @@ export async function fetchSpotifyPlaylists(): Promise<SpotifyPlaylist[]> {
 
 export function fetchSpotifyPlaylistInfo(playlistId: string) {
   return bridge().call('spotify.playlist', { playlistId }, { timeoutMs: 30_000 });
+}
+
+/** One page of a playlist's tracks, without draining the rest of a long list. */
+export function fetchSpotifyTrackPage(playlistId: string, offset = 0) {
+  return bridge().call('spotify.tracks', { playlistId, offset }, { timeoutMs: 30_000 });
+}
+
+/** Spotify's own search for [query], as Spotify tracks (matched to YouTube Music before playing). */
+export function fetchSpotifySearchTracks(query: string) {
+  return bridge().call('spotify.searchTracks', { query }, { timeoutMs: 20_000 });
+}
+
+function localTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+/** Spotify's localized music Home feed: shelves of playlists, albums, artists and songs. */
+export function fetchSpotifyHome() {
+  return bridge().call('spotify.home', { timeZone: localTimeZone() }, { timeoutMs: 30_000 });
+}
+
+/** Spotify's full search: top result, songs, artists, albums and playlists. */
+export function fetchSpotifySearch(query: string) {
+  return bridge().call('spotify.search', { query }, { timeoutMs: 25_000 });
+}
+
+export function fetchSpotifyAlbum(albumId: string) {
+  return bridge().call('spotify.album', { albumId }, { timeoutMs: 30_000 });
+}
+
+export function fetchSpotifyArtist(artistId: string) {
+  return bridge().call('spotify.artist', { artistId }, { timeoutMs: 30_000 });
+}
+
+/** Spotify's real "Browse all" categories for the search landing page. */
+export function fetchSpotifyBrowseAll() {
+  return bridge().call('spotify.browseAll', {}, { timeoutMs: 30_000 });
 }
 
 /** Every track of a playlist; [onPage] gets the running list after each page, so a long one fills in. */
@@ -73,28 +122,65 @@ export function candidateOf(track: Track): MatchCandidate {
   };
 }
 
-const matched = new Map<string, Track | null>();
+const matched = new Map<string, Promise<Track | null>>();
+
+/** YouTube Music song lookups in flight at once, shared by Home, Search and playlist pages. */
+const MATCH_CONCURRENCY = 4;
+let matchActive = 0;
+const matchWaiters: (() => void)[] = [];
+
+function acquireMatchSlot(): Promise<void> {
+  if (matchActive < MATCH_CONCURRENCY) {
+    matchActive++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    matchWaiters.push(() => {
+      matchActive++;
+      resolve();
+    });
+  });
+}
+
+function releaseMatchSlot(): void {
+  matchActive--;
+  const next = matchWaiters.shift();
+  if (next) next();
+}
 
 /**
- * The YouTube Music song that is [track], or null if there is none:
- * the best candidate by title, artist, length and album, and failing that
- * the search's first hit (SpotifyImporter.matchTrack).
+ * The YouTube Music song that is [track], or null if there is no confident
+ * match: only a candidate the matcher accepts by title, artist, length and
+ * album counts. An unrelated first search hit is never substituted, so rows
+ * that aren't on YouTube Music show as missing instead of playing junk. Calls
+ * for the same Spotify track share one lookup, and all callers share a small
+ * concurrency budget so Home's shelves don't flood YouTube Music at once.
  */
-export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
-  if (matched.has(track.id)) return matched.get(track.id)!;
-  const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
-  const candidates = await searchSongs(query);
-  const target = {
-    title: track.title,
-    artist: track.artist,
-    durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
-    album: track.album,
-  };
-  const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
-  const found = scored?.track ?? candidates[0] ?? null;
-  const result = found && { ...found, thumbnail: found.thumbnail ?? track.imageUrl };
-  matched.set(track.id, result);
-  return result;
+export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
+  const cached = matched.get(track.id);
+  if (cached) return cached;
+  const job = (async (): Promise<Track | null> => {
+    await acquireMatchSlot();
+    try {
+      const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
+      const candidates = await searchSongs(query);
+      const target = {
+        title: track.title,
+        artist: track.artist,
+        durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
+        album: track.album,
+      };
+      const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
+      const found = scored?.track ?? null;
+      return found ? { ...found, thumbnail: found.thumbnail ?? track.imageUrl } : null;
+    } finally {
+      releaseMatchSlot();
+    }
+  })();
+  matched.set(track.id, job);
+  // A transient search failure must not poison the cache: let a retry look again.
+  job.catch(() => matched.delete(track.id));
+  return job;
 }
 
 // ---- Canvas (SpotifyCanvas / DesktopSpotifyCanvas) ---------------------------------

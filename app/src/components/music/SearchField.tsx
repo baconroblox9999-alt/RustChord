@@ -1,28 +1,104 @@
+import { useQuery } from '@tanstack/react-query';
+import type { SpotifyCard } from '@bitchord/shared/bridge';
 import { Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSuggestions } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
+import { fetchSpotifySearch } from '@/data/spotify/api';
 import { Artwork } from './Artwork';
 import { hrefFor } from './links';
 import { playTrack, toTrack } from './play';
 import { TrackMenu } from './TrackMenu';
 
-type Option = { kind: 'query'; text: string; typed: string; rest: string } | { kind: 'item'; item: MusicItem };
+type Option =
+  | { kind: 'query'; text: string; typed: string; rest: string }
+  | { kind: 'item'; item: MusicItem }
+  | { kind: 'spotify'; card: SpotifyCard };
+
+/** The typeahead row's second line: what kind of card Spotify returned, and its artist/owner. */
+function spotifyCardLine(card: SpotifyCard): string {
+  const label = { track: 'Song', artist: 'Artist', album: 'Album', playlist: 'Playlist' }[card.kind];
+  if (card.kind === 'artist') return label;
+  const detail = card.kind === 'track' ? (card.track?.artist ?? '') : (card.subtitle ?? '');
+  return [label, detail.trim()].filter(Boolean).join(' • ');
+}
+
+/** Where picking a Spotify typeahead card goes: artist/album/playlist pages, or null for songs. */
+function spotifyCardHref(card: SpotifyCard): string | null {
+  switch (card.kind) {
+    case 'artist':
+      return `/spotify/artist/${encodeURIComponent(card.id)}`;
+    case 'album':
+      return `/spotify/album/${encodeURIComponent(card.id)}`;
+    case 'playlist':
+      return `/spotify/playlist/${encodeURIComponent(card.id)}`;
+    default:
+      return null;
+  }
+}
+
+/** Spotify's typeahead options: top result first, then songs, artists, albums and playlists. */
+function spotifyOptions(cards: { top: SpotifyCard | null; tracks: SpotifyCard[]; artists: SpotifyCard[]; albums: SpotifyCard[]; playlists: SpotifyCard[] }): SpotifyCard[] {
+  const out: SpotifyCard[] = [];
+  const seen = new Set<string>();
+  const push = (card: SpotifyCard) => {
+    const key = `${card.kind}:${card.id}`;
+    if (seen.has(key) || out.length >= 10) return;
+    seen.add(key);
+    out.push(card);
+  };
+  if (cards.top) push(cards.top);
+  for (const card of cards.tracks.slice(0, 5)) push(card);
+  for (const card of cards.artists.slice(0, 3)) push(card);
+  for (const card of cards.albums.slice(0, 2)) push(card);
+  for (const card of cards.playlists.slice(0, 2)) push(card);
+  return out;
+}
 
 /**
  * The centred search field and its suggestions (report §6): a pill field, and
  * a glass dropdown of completions, then artist, album and song suggestions.
  * Arrow keys move through it; Enter picks; Escape closes.
+ *
+ * With `source="spotify"` the typeahead is Spotify's own: its top result and
+ * matched songs, artists, albums and playlists, already signed in through the
+ * bridge, never YouTube Music's anonymous suggestions.
  */
-export function SearchField({ initial, onSearch }: { initial: string; onSearch: (query: string) => void }) {
+export function SearchField({
+  initial,
+  onSearch,
+  source = 'youtube',
+  placeholder = 'Artists, Songs, Lyrics, and More',
+}: {
+  initial: string;
+  onSearch: (query: string) => void;
+  /** Which catalogue's typeahead leads the dropdown. */
+  source?: 'youtube' | 'spotify';
+  placeholder?: string;
+}) {
   const [value, setValue] = useState(initial);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
   const navigate = useNavigate();
-  const suggestions = useSuggestions(open ? value : '');
+  const spotifyMode = source === 'spotify';
+  const suggestions = useSuggestions(!spotifyMode && open ? value : '');
+
+  const [debouncedSpotify, setDebouncedSpotify] = useState('');
+  useEffect(() => {
+    if (!spotifyMode) return;
+    const timer = setTimeout(() => setDebouncedSpotify(value.trim()), 220);
+    return () => clearTimeout(timer);
+  }, [value, spotifyMode]);
+  const spotifySuggestions = useQuery({
+    queryKey: ['spotify', 'search', debouncedSpotify],
+    queryFn: () => fetchSpotifySearch(debouncedSpotify),
+    enabled: spotifyMode && open && debouncedSpotify.length > 0,
+    staleTime: 60_000,
+  });
+
   // A suggestion's track menu takes focus when it opens (Menu focuses its
   // first item), which would otherwise read as the field blurring and close
   // the dropdown under the open menu. While a menu is open the blur close is
@@ -37,10 +113,30 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
 
   useEffect(() => setValue(initial), [initial]);
 
-  const options: Option[] = [
-    ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
-    ...(suggestions.data?.items ?? []).map((item) => ({ kind: 'item' as const, item })),
-  ];
+  const spotifyData = spotifyMode && debouncedSpotify === value.trim() ? spotifySuggestions.data : undefined;
+  const spotifyCards: SpotifyCard[] = spotifyData
+    ? spotifyOptions({
+        top: spotifyData.top,
+        tracks: spotifyData.tracks.map((track) => ({
+          kind: 'track' as const,
+          id: track.id,
+          uri: `spotify:track:${track.id}`,
+          name: track.title,
+          subtitle: track.artist,
+          imageUrl: track.imageUrl,
+          track,
+        })),
+        artists: spotifyData.artists,
+        albums: spotifyData.albums,
+        playlists: spotifyData.playlists,
+      })
+    : [];
+  const options: Option[] = spotifyMode
+    ? spotifyCards.map((card) => ({ kind: 'spotify' as const, card }))
+    : [
+        ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
+        ...(suggestions.data?.items ?? []).map((item) => ({ kind: 'item' as const, item })),
+      ];
   const showList = open && value.trim().length > 0 && options.length > 0;
 
   const pick = (option: Option | undefined) => {
@@ -51,6 +147,13 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
     if (option.kind === 'query') {
       setValue(option.text);
       return onSearch(option.text);
+    }
+    if (option.kind === 'spotify') {
+      const href = spotifyCardHref(option.card);
+      if (href) return navigate(href);
+      const text = [option.card.name, option.card.track?.artist].filter((s) => s && s.trim()).join(' ');
+      setValue(text);
+      return onSearch(text);
     }
     const href = hrefFor(option.item);
     if (href) navigate(href);
@@ -73,7 +176,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
           className="h-[38px] w-full rounded-pill border border-search-border bg-page pt-1.5 pr-[30px] pb-[5px] pl-7 type-body text-primary placeholder:text-tertiary [&::-webkit-search-cancel-button]:hidden"
           type="search"
           value={value}
-          placeholder="Artists, Songs, Lyrics, and More"
+          placeholder={placeholder}
           aria-label="Search"
           role="combobox"
           aria-expanded={showList}
@@ -122,6 +225,36 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
           role="listbox"
         >
           {options.map((option, i) => {
+            if (option.kind === 'spotify') {
+              const card = option.card;
+              return (
+                <li
+                  key={`sp-${card.kind}-${card.id}`}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={i === active}
+                  className={`${lockup} ${lockupCols}`}
+                  data-active={i === active || undefined}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => pick(option)}
+                >
+                  <div className="w-[46px]">
+                    <Artwork
+                      src={card.imageUrl}
+                      displayWidth={46}
+                      radius={card.kind === 'artist' ? '50%' : 'var(--radius-artwork-small)'}
+                    />
+                  </div>
+                  <div className="flex min-w-0 flex-col">
+                    <span className="truncate type-body">{card.name}</span>
+                    <span className="mt-px truncate type-callout text-secondary group-data-active/option:text-white">
+                      {spotifyCardLine(card)}
+                    </span>
+                  </div>
+                </li>
+              );
+            }
             const item = option.kind === 'item' ? option.item : null;
             const playable = item !== null && (item.kind === 'song' || item.kind === 'video');
             return (
@@ -184,5 +317,18 @@ const lockupCols = 'grid-cols-[46px_minmax(0,1fr)]';
 const lockupMenuCols = 'grid-cols-[46px_minmax(0,1fr)_auto]';
 
 function kindLabel(kind: MusicItem['kind']): string {
-  return { song: 'Song', video: 'Video', album: 'Album', playlist: 'Playlist', 'spotify-playlist': 'Spotify Playlist', artist: 'Artist', episode: 'Episode', podcast: 'Podcast', unknown: '' }[kind];
+  return {
+    song: 'Song',
+    video: 'Video',
+    album: 'Album',
+    playlist: 'Playlist',
+    'spotify-playlist': 'Spotify Playlist',
+    'spotify-album': 'Album',
+    'spotify-artist': 'Artist',
+    'spotify-category': 'Spotify',
+    artist: 'Artist',
+    episode: 'Episode',
+    podcast: 'Podcast',
+    unknown: '',
+  }[kind];
 }

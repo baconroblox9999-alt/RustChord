@@ -81,6 +81,18 @@ export function useSetSpotifyConnected() {
   });
 }
 
+/** Sign out of Spotify completely on this device. */
+export function useSignOutSpotify() {
+  return useMutation({
+    mutationFn: async () => {
+      const extension = detected();
+      if (!extension) throw new Error('The extension is not installed');
+      return extension.bridge.call('spotify.signOut', {});
+    },
+    onSuccess: adopt,
+  });
+}
+
 export function useRefreshSpotifyAuth() {
   return useMutation({ mutationFn: () => readAuth(true) });
 }

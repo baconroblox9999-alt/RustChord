@@ -202,8 +202,12 @@ function SpotifyNav({ onNavigate }: { onNavigate: () => void }) {
           return (
             <li key={playlist.id}>
               <SectionNavLink to={`/spotify/playlist/${encodeURIComponent(playlist.id)}`} className={item} onNavigate={onNavigate}>
-                <span className={icon}>
-                  <ListMusic size={17} strokeWidth={1.8} />
+                <span className={playlist.imageUrl ? 'size-6 flex-none overflow-hidden rounded-[6px]' : icon}>
+                  {playlist.imageUrl ? (
+                    <Artwork src={playlist.imageUrl} displayWidth={48} radius="6px" />
+                  ) : (
+                    <ListMusic size={17} strokeWidth={1.8} />
+                  )}
                 </span>
                 <span className={navLabel}>{playlist.name}</span>
                 {isCurrent && (

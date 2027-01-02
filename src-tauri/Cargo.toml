@@ -27,6 +27,10 @@ hmac = "0.12"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_Media_Audio", "Win32_Media_Multimedia", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_System_Registry"] }
+# Raw WebView2 cookie access for full sign-out (Tauri's delete_cookie loses
+# the leading dot on domain cookies, so it cannot remove .google.com et al).
+webview2-com = "0.39"
+windows-core = "0.62"
 symphonia = { version = "0.5", features = ["all"] }
 
 [profile.release]

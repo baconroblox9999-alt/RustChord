@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { SpotifyTrack } from '@bitchord/shared/bridge';
 import type { Track } from '@/data/music/types';
 import { useSpotifyAuth, useSpotifySignedIn } from '@/extension/useSpotifyAuth';
-import { fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack } from './api';
+import { fetchSpotifyAlbum, fetchSpotifyArtist, fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack } from './api';
 
 export function useSpotifyPlaylists() {
   const signedIn = useSpotifySignedIn();
@@ -21,6 +21,26 @@ export function useSpotifyPlaylistInfo(playlistId: string) {
     queryKey: ['spotify', 'data', 'playlist', playlistId],
     queryFn: () => fetchSpotifyPlaylistInfo(playlistId),
     enabled: signedIn && !!playlistId,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSpotifyAlbum(albumId: string) {
+  const signedIn = useSpotifySignedIn();
+  return useQuery({
+    queryKey: ['spotify', 'data', 'album', albumId],
+    queryFn: () => fetchSpotifyAlbum(albumId),
+    enabled: signedIn && !!albumId,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSpotifyArtist(artistId: string) {
+  const signedIn = useSpotifySignedIn();
+  return useQuery({
+    queryKey: ['spotify', 'data', 'artist', artistId],
+    queryFn: () => fetchSpotifyArtist(artistId),
+    enabled: signedIn && !!artistId,
     staleTime: 5 * 60_000,
   });
 }
